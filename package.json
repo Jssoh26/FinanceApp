@@ -1,0 +1,50 @@
+{
+  "name": "finance-app",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:rls": "node scripts/rls-local-test.mjs",
+    "check:live": "tsx scripts/live-check.ts",
+    "fixtures": "tsx scripts/make-fixtures.ts",
+    "postinstall": "node scripts/copy-pdf-worker.mjs",
+    "predev": "node scripts/copy-pdf-worker.mjs",
+    "prebuild": "node scripts/copy-pdf-worker.mjs",
+    "seed:sample": "tsx scripts/seed-sample.ts",
+    "mock:supabase": "node scripts/dev-mock-supabase.mjs",
+    "test:e2e:mock": "node scripts/e2e-mock.mjs"
+  },
+  "dependencies": {
+    "@supabase/ssr": "^0.6.1",
+    "@supabase/supabase-js": "^2.119.2",
+    "exceljs": "^4.4.0",
+    "next": "^15.5.29",
+    "pdfjs-dist": "^4.10.38",
+    "react": "^19.1.1",
+    "react-dom": "^19.1.1",
+    "recharts": "^2.15.4"
+  },
+  "devDependencies": {
+    "@eslint/eslintrc": "^3.3.7",
+    "@types/node": "^22.20.7",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "eslint": "^9.39.5",
+    "eslint-config-next": "^15.5.29",
+    "jszip": "^3.10.1",
+    "pdf-lib": "^1.17.1",
+    "pg": "^8.16.3",
+    "tsx": "^4.20.3",
+    "typescript": "^5.8.3",
+    "vitest": "^3.2.4"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

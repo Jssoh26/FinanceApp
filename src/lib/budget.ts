@@ -1,0 +1,51 @@
+/**
+ * Daily allowance.
+ *   amount left     = available balance − upcoming bills − savings set-aside
+ *   days remaining  = days from today (inclusive) to the reset date (exclusive), Singapore dates
+ *   daily allowance = max(0, amount left) ÷ days remaining   (rounded down to the cent)
+ *   shortfall       = −amount left when amount left is negative, shown separately
+ */
+import { daysBetween, isIsoDate } from './dates';
+import type { Cents } from './money';
+
+export interface AllowanceInput {
+  available: Cents;
+  bills: Cents;
+  savings: Cents;
+  resetDate: string | null;
+  today: string; // Singapore date
+}
+
+export type AllowanceResult =
+  | {
+      ok: true;
+      daysRemaining: number;
+      amountLeft: Cents;
+      flexible: Cents;
+      dailyAllowance: Cents;
+      shortfall: Cents;
+    }
+  | { ok: false; error: string };
+
+export function validateResetDate(resetDate: string | null, today: string): string | null {
+  if (!resetDate) return 'Set a budget reset date.';
+  if (!isIsoDate(resetDate)) return 'Reset date is not a valid date.';
+  if (daysBetween(today, resetDate) <= 0) return 'The reset date must be in the future (after today, Singapore time).';
+  return null;
+}
+
+export function computeAllowance(input: AllowanceInput): AllowanceResult {
+  const err = validateResetDate(input.resetDate, input.today);
+  if (err) return { ok: false, error: err };
+  const daysRemaining = daysBetween(input.today, input.resetDate!);
+  const amountLeft = input.available - input.bills - input.savings;
+  const flexible = Math.max(0, amountLeft);
+  return {
+    ok: true,
+    daysRemaining,
+    amountLeft,
+    flexible,
+    dailyAllowance: Math.floor(flexible / daysRemaining),
+    shortfall: amountLeft < 0 ? -amountLeft : 0,
+  };
+}

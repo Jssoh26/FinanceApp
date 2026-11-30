@@ -1,0 +1,13 @@
+node_modules/
+.next/
+out/
+.env
+.env.local
+.env*.local
+*.tsbuildinfo
+next-env.d.ts
+public/pdf.worker.min.mjs
+# Never commit real bank statements
+private/
+*.statement.pdf
+test-results/

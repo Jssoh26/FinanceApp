@@ -13,9 +13,9 @@
     "test:rls": "node scripts/rls-local-test.mjs && node scripts/rls-sharing-test.mjs",
     "check:live": "tsx scripts/live-check.ts",
     "fixtures": "tsx scripts/make-fixtures.ts",
-    "postinstall": "node scripts/copy-pdf-worker.mjs",
-    "predev": "node scripts/copy-pdf-worker.mjs",
-    "prebuild": "node scripts/copy-pdf-worker.mjs",
+    "postinstall": "node scripts/copy-assets.mjs",
+    "predev": "node scripts/copy-assets.mjs",
+    "prebuild": "node scripts/copy-assets.mjs",
     "seed:sample": "tsx scripts/seed-sample.ts",
     "mock:supabase": "node scripts/dev-mock-supabase.mjs",
     "test:e2e:mock": "node scripts/e2e-mock.mjs"
@@ -23,12 +23,16 @@
   "dependencies": {
     "@supabase/ssr": "^0.6.1",
     "@supabase/supabase-js": "^2.119.2",
+    "@tesseract.js-data/eng": "^1.0.0",
     "exceljs": "^4.4.0",
+    "libphonenumber-js": "^1.13.18",
+    "lucide-react": "^0.468.0",
     "next": "^15.5.29",
     "pdfjs-dist": "^4.10.38",
     "react": "^19.1.1",
     "react-dom": "^19.1.1",
-    "recharts": "^2.15.4"
+    "recharts": "^2.15.4",
+    "tesseract.js": "^7.0.0"
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3.3.7",

@@ -21,7 +21,7 @@ export interface PdfTextItem {
 
 export type PdfPage = PdfTextItem[];
 
-export type RowIssue = 'unreadable_date' | 'missing_amount' | 'both_amounts' | 'balance_mismatch';
+export type RowIssue = 'unreadable_date' | 'missing_amount' | 'both_amounts' | 'balance_mismatch' | 'uncertain_direction';
 
 export interface ParsedRow {
   index: number;
@@ -35,10 +35,21 @@ export interface ParsedRow {
   credit: Cents | null; // Deposit column
   balance: Cents | null; // Balance column
   issues: RowIssue[];
+  // Optional fields filled by the generic/CSV parsers.
+  confidence?: number; // 0..1
+  reference?: string | null;
+  originalAmount?: Cents | null;
+  originalCurrency?: string | null;
+  merchant?: string | null;
+  currency?: string; // currency of debit/credit when it differs from the statement's (multi-currency exports)
 }
 
 export interface ParseResult {
-  bank: 'OCBC_FRANK';
+  bank: string; // e.g. 'OCBC_FRANK', 'DBS', 'GENERIC'
+  bankName?: string;
+  currency?: string;
+  docType?: 'bank' | 'card' | 'wallet' | 'unknown';
+  layout?: 'ocbc_frank' | 'columns' | 'text' | 'csv';
   periodStart: string | null;
   periodEnd: string | null;
   openingBalance: Cents | null;
@@ -64,14 +75,14 @@ export const STATEMENT_ERROR_MESSAGES: Record<StatementErrorCode, string> = {
   encrypted:
     'This PDF is password-protected. Open it in your PDF viewer, save an unprotected copy (Print → Save as PDF), and import that copy.',
   scanned:
-    'No selectable text was found. This looks like a scanned or image-only PDF. Download the e-statement directly from OCBC Online Banking instead, or enter your monthly totals manually.',
+    'No selectable text was found — this looks like a scanned or image-only PDF. You can run text recognition (OCR) on it in your browser, or download the e-statement from your online banking instead.',
   unsupported:
-    'This does not look like an OCBC FRANK account statement. Only the OCBC FRANK e-statement layout is supported in this version — use Manual entry for other banks.',
+    'This does not look like a bank, card or e-wallet statement StashIt can read. Try exporting a CSV from your bank, or add the transactions manually.',
   no_transactions: 'The statement was recognised, but no transaction rows could be read from it.',
   invalid_pdf: 'The file could not be opened as a PDF. Check that it is a complete, uncorrupted PDF file.',
 };
 
-interface Line {
+export interface Line {
   y: number;
   items: PdfTextItem[];
 }
@@ -103,7 +114,7 @@ export function groupLines(items: PdfTextItem[]): Line[] {
   return lines.sort((a, b) => b.y - a.y);
 }
 
-function lineText(items: PdfTextItem[]): string {
+export function lineText(items: PdfTextItem[]): string {
   return items
     .map((i) => i.str.trim())
     .filter(Boolean)
@@ -223,6 +234,10 @@ export function parseOcbcFrank(pages: PdfPage[]): ParseResult {
   const period = parsePeriod(allText);
   const result: ParseResult = {
     bank: 'OCBC_FRANK',
+    bankName: 'OCBC FRANK',
+    currency: 'SGD',
+    docType: 'bank',
+    layout: 'ocbc_frank',
     periodStart: period?.start ?? null,
     periodEnd: period?.end ?? null,
     openingBalance: null,

@@ -8,10 +8,11 @@ import { computeMonthSummary, type FinanceData } from '@/lib/summary';
 import { computeAllowance } from '@/lib/budget';
 import { suggestAllocations } from '@/lib/suggestions';
 import type { Transaction } from '@/lib/types';
-import { catId, testCategories } from './helpers';
+import { BUDGET_DEFAULTS, catId, testCategories, TXN_DEFAULTS } from './helpers';
 
 let n = 0;
 const tx = (date: string, amount: number, kind: Transaction['kind'], cat: string | null, description = `row ${n}`, note: string | null = null): Transaction => ({
+  ...TXN_DEFAULTS,
   id: `t${++n}`,
   import_id: 'imp',
   txn_date: date,
@@ -48,7 +49,7 @@ const data: FinanceData = {
 async function build() {
   const today = '2026-10-20';
   const summary = computeMonthSummary('2026-10', data);
-  const budget = { available_balance: 50000, upcoming_bills: 12000, savings_set_aside: 8000, reset_date: '2026-10-30', use_history: true };
+  const budget = { ...BUDGET_DEFAULTS, available_balance: 50000, upcoming_bills: 12000, savings_set_aside: 8000, reset_date: '2026-10-30', use_history: true };
   const allowance = computeAllowance({ available: 50000, bills: 12000, savings: 8000, resetDate: '2026-10-30', today });
   const suggestions = suggestAllocations({ enabled: true, today, data, flexible: allowance.ok ? allowance.flexible : 0, daysRemaining: 10 });
   const bytes = await workbookToBytes(buildWorkbook({ summary, data, budget, allowance, suggestions, today }));

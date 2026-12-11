@@ -1,5 +1,5 @@
 {
-  "name": "finance-app",
+  "name": "stashit",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -10,7 +10,7 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:rls": "node scripts/rls-local-test.mjs",
+    "test:rls": "node scripts/rls-local-test.mjs && node scripts/rls-sharing-test.mjs",
     "check:live": "tsx scripts/live-check.ts",
     "fixtures": "tsx scripts/make-fixtures.ts",
     "postinstall": "node scripts/copy-pdf-worker.mjs",

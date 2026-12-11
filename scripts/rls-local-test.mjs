@@ -77,9 +77,10 @@ await as(A, 'select public.ensure_default_categories()');
 await as(B, 'select public.ensure_default_categories()');
 const catsA = (await as(A, 'select id, name from public.categories order by sort_order')).rows;
 const catsB = (await as(B, 'select id, name from public.categories order by sort_order')).rows;
-check('each user gets their own 7 default categories', catsA.length === 7 && catsB.length === 7 && catsA[0].id !== catsB[0].id);
-const foodA = catsA.find((c) => c.name === 'Food').id;
-const foodB = catsB.find((c) => c.name === 'Food').id;
+const nDefaults = (await as(A, 'select count(*)::int n from public.default_category_catalog()')).rows[0].n;
+check('each user gets their own default categories', nDefaults >= 20 && catsA.length === nDefaults && catsB.length === nDefaults && catsA[0].id !== catsB[0].id);
+const foodA = catsA.find((c) => c.name === 'Food & dining').id;
+const foodB = catsB.find((c) => c.name === 'Food & dining').id;
 
 const payload = (catId, n = 1) => ({
   bank: 'OCBC_FRANK',
@@ -170,7 +171,7 @@ check('B clears their own data', clearB.ok && (await as(B, 'select count(*)::int
 // ---------- A's data is intact after all of that ----------
 const aTx = await as(A, 'select amount::float8 a from public.transactions order by txn_date');
 check("A's transactions are unchanged", aTx.rows.length === 2 && aTx.rows[0].a === 5.2);
-check("A's category name is unchanged", (await as(A, 'select name from public.categories where id = $1', [foodA])).rows[0].name === 'Food');
+check("A's category name is unchanged", (await as(A, 'select name from public.categories where id = $1', [foodA])).rows[0].name === 'Food & dining');
 check("A's note was stored as plain text", (await as(A, 'select note from public.transactions where id = $1', [txnA])).rows[0].note === '=1+1');
 
 // ---------- anonymous requests ----------

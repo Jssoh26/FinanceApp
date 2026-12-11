@@ -45,7 +45,8 @@ export const PROTECTED_PREFIXES = [
   '/settings',
   '/profile',
   '/welcome',
+  '/invite',
 ];
 
 /** Pages a signed-in but unverified user may still open. */
-export const VERIFY_ALLOWED = ['/verify-email', '/auth/confirm', '/login', '/signup', '/forgot-password', '/update-password', '/setup', '/invite'];
+export const VERIFY_ALLOWED = ['/verify-email', '/auth/confirm', '/login', '/signup', '/forgot-password', '/update-password', '/setup'];

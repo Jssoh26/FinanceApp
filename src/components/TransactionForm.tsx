@@ -24,6 +24,7 @@ export function TransactionDrawer({ open, onClose, txn, defaults }: { open: bool
   const [categoryId, setCategoryId] = useState<string | null>(null);
   const [accountId, setAccountId] = useState('');
   const [tripId, setTripId] = useState('');
+  const [householdId, setHouseholdId] = useState('');
   const [method, setMethod] = useState('');
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -42,10 +43,13 @@ export function TransactionDrawer({ open, onClose, txn, defaults }: { open: bool
     setCategoryId(t.category_id !== undefined ? t.category_id : defaultCategoryFor(k, data.categories));
     setAccountId(t.account_id ?? '');
     setTripId(t.trip_id ?? '');
+    setHouseholdId(t.household_id ?? '');
     setMethod(t.payment_method ?? '');
     setNote(t.note ?? '');
     setError(null);
   }, [open, txn, defaults, today, mainCurrency, data.categories]);
+
+  const writableHouseholds = data.households.filter((h) => data.members.some((m) => m.household_id === h.id && m.user_id === data.userId && (m.role === 'admin' || m.role === 'adult')));
 
   function changeKind(k: TxnKind) {
     setKind(k);
@@ -77,12 +81,13 @@ export function TransactionDrawer({ open, onClose, txn, defaults }: { open: bool
         payment_method: method || null,
         account_id: accountId || null,
         trip_id: tripId || null,
+        household_id: householdId || null,
       };
       if (txn) {
         const direction = txn.source === 'manual' ? (kind === 'income' || kind === 'refund' ? 'credit' : 'debit') : txn.direction;
         await updateTransaction(txn.id, { ...fields, direction, needs_review: false });
       } else {
-        await createTransaction({ ...fields, household_id: null });
+        await createTransaction(fields);
       }
       await reload();
       toast(txn ? 'Transaction updated.' : 'Transaction added.');
@@ -197,6 +202,20 @@ export function TransactionDrawer({ open, onClose, txn, defaults }: { open: bool
                   </option>
                 ))}
             </select>
+          </div>
+        )}
+        {writableHouseholds.length > 0 && (
+          <div className="field">
+            <label htmlFor="tx-joint">Joint expense?</label>
+            <select id="tx-joint" value={householdId} onChange={(e) => setHouseholdId(e.target.value)}>
+              <option value="">No — private to me</option>
+              {writableHouseholds.map((h) => (
+                <option key={h.id} value={h.id}>
+                  Yes — visible to {h.name}
+                </option>
+              ))}
+            </select>
+            <span className="hint">Joint transactions are visible to that household&apos;s members. To split the cost, add it under Together.</span>
           </div>
         )}
         <div className="field">

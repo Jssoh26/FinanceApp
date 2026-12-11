@@ -115,7 +115,7 @@ export async function checkNewPassword(v: NewPasswordState, personal: string[] =
 }
 
 /** Resend a sign-up confirmation email with a cooldown. */
-export function ResendConfirmation({ email }: { email: string }) {
+export function ResendConfirmation({ email, next = '/welcome' }: { email: string; next?: string }) {
   const [cooldown, setCooldown] = useState(0);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   useEffect(() => {
@@ -125,7 +125,7 @@ export function ResendConfirmation({ email }: { email: string }) {
   }, [cooldown]);
   async function resend() {
     setMsg(null);
-    const { error } = await supabaseBrowser().auth.resend({ type: 'signup', email, options: { emailRedirectTo: `${window.location.origin}/auth/confirm?next=/welcome` } });
+    const { error } = await supabaseBrowser().auth.resend({ type: 'signup', email, options: { emailRedirectTo: `${window.location.origin}/auth/confirm?next=${encodeURIComponent(safeNext(next, '/welcome'))}` } });
     if (error) {
       setMsg({ ok: false, text: /rate|security purposes|seconds/i.test(error.message) ? 'Please wait a minute before asking for another email.' : error.message });
       setCooldown(60);

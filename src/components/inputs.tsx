@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { formatPlain, parseAmount, type Cents } from '@/lib/money';
 import { monthLabel } from '@/lib/dates';
 import type { Category } from '@/lib/types';
+import { currencies, currencyName, POPULAR_CURRENCIES } from '@/lib/locale';
 
 /** Dollar input that reports cents (or null when empty). Invalid text is flagged, not silently changed. */
 export function MoneyInput({
@@ -209,6 +210,32 @@ export function CategoryPicker({
           {depth ? `   ↳ ${cat.name}` : cat.name}
         </option>
       ))}
+    </select>
+  );
+}
+
+/** Currency picker: popular codes first, then every ISO code the browser knows. */
+export function CurrencySelect({ value, onChange, id, disabled, ariaLabel }: { value: string; onChange: (c: string) => void; id?: string; disabled?: boolean; ariaLabel?: string }) {
+  const all = currencies();
+  const popular = POPULAR_CURRENCIES.filter((c) => all.some((x) => x.code === c));
+  return (
+    <select id={id} value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled} aria-label={ariaLabel}>
+      <optgroup label="Common">
+        {popular.map((c) => (
+          <option key={c} value={c}>
+            {c} — {currencyName(c)}
+          </option>
+        ))}
+      </optgroup>
+      <optgroup label="All currencies">
+        {all
+          .filter((c) => !popular.includes(c.code))
+          .map((c) => (
+            <option key={c.code} value={c.code}>
+              {c.code} — {c.name}
+            </option>
+          ))}
+      </optgroup>
     </select>
   );
 }

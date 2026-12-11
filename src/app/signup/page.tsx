@@ -1,9 +1,9 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AuthShell } from '@/components/AuthShell';
-import { checkNewPassword, GoogleButton, NewPasswordFields, ResendConfirmation, type NewPasswordState } from '@/components/auth';
+import { checkNewPassword, GoogleButton, NewPasswordFields, ResendConfirmation, safeNext, type NewPasswordState } from '@/components/auth';
 import { supabaseBrowser } from '@/lib/supabase/client';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -16,6 +16,9 @@ export default function SignupPage() {
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Where to land after confirming (e.g. back to a partner invitation). Read on the client only.
+  const [next, setNext] = useState('/welcome');
+  useEffect(() => setNext(safeNext(new URLSearchParams(window.location.search).get('next'), '/welcome')), []);
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -32,13 +35,13 @@ export default function SignupPage() {
     const { data, error } = await supabaseBrowser().auth.signUp({
       email: em,
       password: pw.password,
-      options: { emailRedirectTo: `${window.location.origin}/auth/confirm?next=/welcome` },
+      options: { emailRedirectTo: `${window.location.origin}/auth/confirm?next=${encodeURIComponent(next)}` },
     });
     setBusy(false);
     if (error) return setError(/already registered|already exists/i.test(error.message) ? 'An account with this email already exists. Sign in instead.' : error.message);
     setPw({ password: '', confirm: '' });
     if (data.session && data.user?.email_confirmed_at) {
-      window.location.assign('/welcome');
+      window.location.assign(next);
     } else {
       setSent(true);
     }
@@ -54,9 +57,9 @@ export default function SignupPage() {
           <li>The link works once and expires after a while.</li>
           <li>Check spam or promotions if you can&apos;t find it.</li>
         </ul>
-        <ResendConfirmation email={email.trim()} />
+        <ResendConfirmation email={email.trim()} next={next} />
         <p className="small muted" style={{ marginTop: 16 }}>
-          Already confirmed? <Link href="/login">Sign in</Link>
+          Already confirmed? <Link href={next === '/welcome' ? '/login' : `/login?next=${encodeURIComponent(next)}`}>Sign in</Link>
         </p>
       </AuthShell>
     );
@@ -64,7 +67,7 @@ export default function SignupPage() {
 
   return (
     <AuthShell title="Create your StashIt" subtitle="Grow your money, grow your future. It takes about a minute.">
-      <GoogleButton next="/welcome" />
+      <GoogleButton next={next} />
       <form onSubmit={onSubmit} noValidate>
         <div className="field">
           <label htmlFor="name">

@@ -642,6 +642,15 @@ button.danger,
 [data-theme='dark'] button.danger {
   color: #1b0d0c;
 }
+button.ghost.danger,
+.button.ghost.danger,
+[data-theme='dark'] button.ghost.danger {
+  background: transparent;
+  color: var(--bad);
+}
+button.ghost.danger:hover:not(:disabled) {
+  background: var(--bad-bg);
+}
 button.link {
   background: none;
   color: var(--primary);
@@ -1807,6 +1816,17 @@ tfoot td {
   }
 }
 
+.main-aside {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+}
+@media (min-width: 1024px) {
+  .main-aside {
+    grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr);
+  }
+}
 .cal-grid {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));

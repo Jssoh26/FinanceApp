@@ -65,7 +65,7 @@ function LoginForm() {
           </Link>
         </div>
         <p className="small muted" style={{ marginTop: 16 }}>
-          New to StashIt? <Link href="/signup">Create an account</Link>
+          New to StashIt? <Link href={params.get('next') ? `/signup?next=${encodeURIComponent(safeNext(params.get('next')))}` : '/signup'}>Create an account</Link>
         </p>
       </form>
     </AuthShell>

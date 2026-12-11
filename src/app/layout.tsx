@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import '@fontsource-variable/plus-jakarta-sans/wght.css';
 import './globals.css';
 import { THEME_BOOT_SCRIPT } from '@/lib/theme';
+import { ServiceWorker } from '@/components/ServiceWorker';
 
 export const metadata: Metadata = {
   title: { default: 'StashIt', template: '%s · StashIt' },
@@ -35,6 +36,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           Skip to content
         </a>
         {children}
+        <ServiceWorker />
       </body>
     </html>
   );

@@ -21,6 +21,7 @@
     "test:e2e:mock": "node scripts/e2e-mock.mjs"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.20.0",
     "@fontsource-variable/plus-jakarta-sans": "^5.2.8",
     "@supabase/ssr": "^0.6.1",
     "@supabase/supabase-js": "^2.119.2",

@@ -214,11 +214,14 @@ export function summaryForModel(ctx: AssistantContext) {
       income: p.income / 100,
       savings: p.savings / 100,
       debtPaid: p.debtPaid / 100,
-      byCategory: Object.fromEntries(Object.entries(p.byCategory).map(([k, v]) => [names.get(k) ?? 'Uncategorised', v / 100])),
+      byCategory: Object.fromEntries(Object.entries(p.byCategory).map(([k, v]) => [(names.get(k) ?? 'Uncategorised').slice(0, 60), v / 100])),
     })),
-    goals: ctx.goals.map((g) => {
-      const p = goalProgress(g, ctx.contributions, ctx.today);
-      return { name: g.name, target: g.target_amount / 100, saved: p.saved / 100, targetDate: g.target_date };
-    }),
+    goals: ctx.goals
+      .filter((g) => g.status !== 'archived')
+      .slice(0, 20)
+      .map((g) => {
+        const p = goalProgress(g, ctx.contributions, ctx.today);
+        return { name: g.name.slice(0, 60), currency: g.currency, target: g.target_amount / 100, saved: p.saved / 100, targetDate: g.target_date };
+      }),
   };
 }

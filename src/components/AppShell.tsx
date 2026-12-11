@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { supabaseBrowser } from '@/lib/supabase/client';
+import { afterSignOutPath, signOutTo, supabaseBrowser } from '@/lib/supabase/client';
 import { Icon } from './Icon';
 import { Logo } from './brand';
 import { Sheet } from './ui';
@@ -82,14 +82,8 @@ function isActive(path: string, href: string) {
   return path === base || path.startsWith(`${base}/`);
 }
 
-async function signOut() {
-  try {
-    await supabaseBrowser().auth.signOut();
-  } finally {
-    // Full page load: drops all in-memory financial data from this tab.
-    window.location.assign('/login');
-  }
-}
+// Full page load afterwards: drops all in-memory financial data from this tab.
+const signOut = () => signOutTo('/login');
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
@@ -107,7 +101,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       /* ignore */
     }
     const { data: sub } = supabaseBrowser().auth.onAuthStateChange((event) => {
-      if (event === 'SIGNED_OUT') window.location.assign('/login');
+      // A page that signs out on purpose (signOutTo) navigates itself.
+      if (event === 'SIGNED_OUT' && !afterSignOutPath()) window.location.assign('/login');
     });
     return () => sub.subscription.unsubscribe();
   }, []);

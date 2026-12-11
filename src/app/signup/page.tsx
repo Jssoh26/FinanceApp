@@ -35,7 +35,11 @@ export default function SignupPage() {
     const { data, error } = await supabaseBrowser().auth.signUp({
       email: em,
       password: pw.password,
-      options: { emailRedirectTo: `${window.location.origin}/auth/confirm?next=${encodeURIComponent(next)}` },
+      options: {
+        emailRedirectTo: `${window.location.origin}/auth/confirm?next=${encodeURIComponent(next)}`,
+        // Kept on the auth user only, so the welcome step can pre-fill it after confirmation.
+        data: name.trim() ? { first_name: name.trim().slice(0, 60) } : undefined,
+      },
     });
     setBusy(false);
     if (error) return setError(/already registered|already exists/i.test(error.message) ? 'An account with this email already exists. Sign in instead.' : error.message);

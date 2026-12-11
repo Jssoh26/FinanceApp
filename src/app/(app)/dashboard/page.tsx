@@ -108,21 +108,21 @@ export default function DashboardPage() {
 
       {error && <Alert kind="error">{error}</Alert>}
       {!b && (
-        <p className="alert info">
+        <Alert kind="info">
           Start by <Link href="/budget">setting your budget</Link>, then <Link href="/import">import a statement</Link> or <Link href="/manual">enter monthly totals</Link>.
-        </p>
+        </Alert>
       )}
       {unresolved.length > 0 && (
-        <p className="alert warn">
+        <Alert kind="warn">
           {unresolved.map((o) => o.name).join(', ')}: both a manual total and imported transactions exist for {monthLabel(month)}. Imported is counted until you choose a
           source in the table below — your choice also applies to suggestions and the spreadsheet.
-        </p>
+        </Alert>
       )}
       {summary.needsReviewCount > 0 && (
-        <p className="alert info">
+        <Alert kind="info">
           {summary.needsReviewCount} saved transaction{summary.needsReviewCount === 1 ? '' : 's'} in {monthLabel(month)} still need review.{' '}
           <Link href="/transactions?review=1">Review them</Link>
-        </p>
+        </Alert>
       )}
 
       <div className="stats">
@@ -189,7 +189,7 @@ export default function DashboardPage() {
             ? 'Suggests how to split the amount left across categories, based on your spending in up to three complete months before this month. Categories covered by upcoming bills are left out.'
             : 'Turn on to get suggested category allowances from your past spending.'}
         </p>
-        {suggestions.status === 'insufficient' && <p className="alert warn">{suggestions.reason}</p>}
+        {suggestions.status === 'insufficient' && <Alert kind="warn">{suggestions.reason}</Alert>}
         {suggestions.status === 'ok' && (
           <p className="small muted">
             Suggestions use {suggestions.monthsUsed.map(monthLabel).join(', ')}

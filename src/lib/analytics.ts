@@ -9,7 +9,7 @@
  */
 import { addDays, daysBetween, eachDay, inRange, isWeekend, monthOf, monthStart, monthEnd, addMonths, weekStart, weekday, type DateRange } from './dates';
 import { categorySpendForMonth, type FinanceData, UNCATEGORISED_ID } from './summary';
-import type { Cents } from './money';
+import { formatMoney, type Cents } from './money';
 import type { Category, TxnKind } from './types';
 
 export interface LedgerRow {
@@ -336,13 +336,8 @@ function pearson(xs: number[], ys: number[]): number | null {
 }
 
 const fmtPct = (x: number) => `${Math.round(x * 100)}%`;
-const money = (c: Cents, cur: string) => {
-  try {
-    return new Intl.NumberFormat('en-SG', { style: 'currency', currency: cur, currencyDisplay: 'narrowSymbol' }).format(c / 100);
-  } catch {
-    return (c / 100).toFixed(2);
-  }
-};
+// Same formatting as the rest of the app (S$ for SGD, so it never reads as another dollar).
+const money = (c: Cents, cur: string) => formatMoney(c, cur);
 
 export function correlations(rows: LedgerRow[], today: string, categories: Category[], currency = 'SGD'): CorrelationResult {
   const findings: Finding[] = [];

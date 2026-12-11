@@ -700,6 +700,14 @@ export async function clearReceiptImagePaths(): Promise<void> {
   if (error) fail(error);
 }
 
+/** First name given at sign-up (or by Google), kept on the auth user. Only used to pre-fill forms. */
+export async function authFirstName(): Promise<string | null> {
+  const { data } = await supabaseBrowser().auth.getUser();
+  const meta = (data.user?.user_metadata ?? {}) as Record<string, unknown>;
+  const v = [meta.first_name, meta.given_name].find((x): x is string => typeof x === 'string' && x.trim() !== '');
+  return v ? v.trim().slice(0, 60) : null;
+}
+
 export async function deleteAccount(): Promise<void> {
   await deleteAllReceiptImages();
   await rpc('delete_my_account', { p_confirm: 'DELETE MY ACCOUNT' });

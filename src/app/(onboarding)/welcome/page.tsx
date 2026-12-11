@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useFinance } from '@/components/FinanceProvider';
 import { draftFromProfile, profilePatch, ProfileFields, type ProfileDraft } from '@/components/ProfileFields';
 import { ChoiceGroup, MultiChoice } from '@/components/choices';
@@ -8,7 +8,7 @@ import { MoneyInput } from '@/components/inputs';
 import { Alert, Confetti, Segmented, Toggle } from '@/components/ui';
 import { Icon } from '@/components/Icon';
 import { Logo, Mascot } from '@/components/brand';
-import { createHousehold, insertRow, inviteToHousehold, updateProfile } from '@/lib/data';
+import { authFirstName, createHousehold, insertRow, inviteToHousehold, updateProfile } from '@/lib/data';
 import { browserTimeZone } from '@/lib/locale';
 import { buildStarterPlan, GOAL_CHOICES, LIFESTYLE_ITEMS, RANGE_LABELS, type Level, type Questionnaire, type Range } from '@/lib/personalise';
 import { ACCENTS, applyAppearance, THEMES } from '@/lib/theme';
@@ -35,6 +35,11 @@ export default function WelcomePage() {
   const [step, setStep] = useState(startIndex);
   const [draft, setDraft] = useState<ProfileDraft>(() => draftFromProfile(p, browserTimeZone()));
   const [draftErrors, setDraftErrors] = useState<Partial<Record<keyof ProfileDraft, string>>>({});
+  useEffect(() => {
+    if (p.first_name) return;
+    // Pre-fill the first name given at sign-up (or by Google); it is only saved when the user continues.
+    void authFirstName().then((given) => given && setDraft((d) => (d.first_name ? d : { ...d, first_name: given })));
+  }, [p.first_name]);
   const [q, setQ] = useState<Questionnaire>(() => (p.questionnaire ?? {}) as Questionnaire);
   const [hhName, setHhName] = useState('');
   const [inviteEmail, setInviteEmail] = useState('');

@@ -415,6 +415,10 @@ svg {
 .page-head p {
   margin: 0;
 }
+.page-head > .btn-row {
+  min-width: 0;
+  max-width: 100%;
+}
 
 /* stats */
 .stats {
@@ -836,6 +840,26 @@ button.block,
 .alert > svg {
   flex: none;
   margin-top: 2px;
+}
+/* A plain .alert without the icon wrapper (raw <p className="alert">) flows as text, so inline
+   links don't become separate flex columns. */
+.alert:not(:has(> svg)) {
+  display: block;
+}
+.month-select {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+}
+.month-select select {
+  flex: 1 1 170px;
+  min-width: 0;
+}
+.month-select input[type='month'] {
+  flex: 0 1 150px;
+  min-width: 0;
 }
 .alert.error {
   background: var(--bad-bg);

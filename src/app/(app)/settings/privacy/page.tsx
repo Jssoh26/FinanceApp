@@ -6,7 +6,7 @@ import { useFinance } from '@/components/FinanceProvider';
 import { SettingsHead } from '@/components/settings';
 import { Alert, Progress, useToast } from '@/components/ui';
 import { clearReceiptImagePaths, deleteAccount, deleteAllReceiptImages, EXPORT_TABLES, exportMyData, updateProfile } from '@/lib/data';
-import { supabaseBrowser } from '@/lib/supabase/client';
+import { signOutTo } from '@/lib/supabase/client';
 
 type Format = 'xlsx' | 'json' | 'csv';
 const CONFIRM = 'DELETE MY ACCOUNT';
@@ -75,13 +75,12 @@ export default function PrivacyPage() {
     setBusy(true);
     try {
       await deleteAccount();
-      await supabaseBrowser().auth.signOut({ scope: 'local' }).catch(() => {});
       try {
         localStorage.clear();
       } catch {
         // ignore
       }
-      window.location.assign('/login?deleted=1');
+      await signOutTo('/login?deleted=1');
     } catch (e) {
       setDeleteError(e instanceof Error ? e.message : 'Your account could not be deleted. Nothing was removed.');
       setBusy(false);

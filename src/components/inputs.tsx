@@ -98,15 +98,15 @@ export function CategorySelect({
 export function MonthSelect({ months, value, onChange, id }: { months: string[]; value: string; onChange: (m: string) => void; id?: string }) {
   const options = Array.from(new Set([value, ...months])).sort().reverse();
   return (
-    <div className="row" style={{ flexWrap: 'nowrap' }}>
-      <select id={id} aria-label="Month" value={value} onChange={(e) => onChange(e.target.value)} style={{ minWidth: 170 }}>
+    <div className="month-select">
+      <select id={id} aria-label="Month" value={value} onChange={(e) => onChange(e.target.value)}>
         {options.map((m) => (
           <option key={m} value={m}>
             {monthLabel(m)}
           </option>
         ))}
       </select>
-      <input type="month" aria-label="Pick any month" value={value} onChange={(e) => e.target.value && onChange(e.target.value)} style={{ width: 150 }} />
+      <input type="month" aria-label="Pick any month" value={value} onChange={(e) => e.target.value && onChange(e.target.value)} />
     </div>
   );
 }

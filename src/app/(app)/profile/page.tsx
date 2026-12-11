@@ -9,7 +9,7 @@ import { Icon } from '@/components/Icon';
 import { SETTINGS_SECTIONS } from '@/components/settings';
 import { questionnaireCompletion } from '@/lib/personalise';
 import { ROLE_LABELS } from '@/lib/labels';
-import { supabaseBrowser } from '@/lib/supabase/client';
+import { signOutTo } from '@/lib/supabase/client';
 
 export default function ProfilePage() {
   const { data, currency } = useFinance();
@@ -23,8 +23,7 @@ export default function ProfilePage() {
 
   async function signOut() {
     setSigningOut(true);
-    await supabaseBrowser().auth.signOut({ scope: 'local' }).catch(() => {});
-    window.location.assign('/login');
+    await signOutTo('/login');
   }
 
   return (

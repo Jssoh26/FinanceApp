@@ -5,7 +5,7 @@ import { useFinance } from '@/components/FinanceProvider';
 import { Alert, LoadingPage } from '@/components/ui';
 import { Logo, Mascot } from '@/components/brand';
 import { Icon } from '@/components/Icon';
-import { previewInvitation, respondToInvitation, type InvitationPreview } from '@/lib/data';
+import { authFirstName, previewInvitation, respondToInvitation, type InvitationPreview } from '@/lib/data';
 import { ROLE_LABELS } from '@/lib/labels';
 import type { HouseholdRole } from '@/lib/types';
 
@@ -32,6 +32,7 @@ export default function InvitePage() {
     previewInvitation(t)
       .then((p) => setPreview(p ?? 'missing'))
       .catch(() => setPreview('missing'));
+    void authFirstName().then((given) => given && setName((n) => n || given.slice(0, 40)));
   }, []);
 
   async function respond(accept: boolean) {

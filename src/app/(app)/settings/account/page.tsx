@@ -6,7 +6,7 @@ import { useFinance } from '@/components/FinanceProvider';
 import { SettingsHead } from '@/components/settings';
 import { Alert } from '@/components/ui';
 import { NewPasswordFields, PasswordField, checkNewPassword, type NewPasswordState } from '@/components/auth';
-import { supabaseBrowser } from '@/lib/supabase/client';
+import { expectSignOut, supabaseBrowser } from '@/lib/supabase/client';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
@@ -147,14 +147,20 @@ function ChangePassword({ email, hasPassword, personal }: { email: string; hasPa
 function SignOutEverywhere() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState(false);
   async function run(scope: 'global' | 'others') {
     setBusy(true);
     setError(null);
+    setDone(false);
+    if (scope === 'global') expectSignOut('/login');
     const { error: e } = await supabaseBrowser().auth.signOut({ scope });
     setBusy(false);
-    if (e) return setError(e.message || 'Could not sign out.');
+    if (e) {
+      expectSignOut(null);
+      return setError(e.message || 'Could not sign out.');
+    }
     if (scope === 'global') window.location.assign('/login');
-    else setError(null);
+    else setDone(true);
   }
   return (
     <section className="card stack-sm" aria-labelledby="acc-sessions">
@@ -165,6 +171,7 @@ function SignOutEverywhere() {
         Lost a device or signed in somewhere public? Sign out of StashIt on every other device.
       </p>
       {error && <Alert kind="error">{error}</Alert>}
+      {done && <Alert kind="ok">Signed out on every other device. You stay signed in here.</Alert>}
       <div className="btn-row">
         <button type="button" className="secondary" disabled={busy} onClick={() => void run('others')}>
           Sign out other devices

@@ -1,16 +1,18 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { AuthShell } from '@/components/AuthShell';
+import { checkNewPassword, GoogleButton, NewPasswordFields, ResendConfirmation, type NewPasswordState } from '@/components/auth';
 import { supabaseBrowser } from '@/lib/supabase/client';
 
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
 export default function SignupPage() {
-  const router = useRouter();
+  const [name, setName] = useState('');
   const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [confirm, setConfirm] = useState('');
+  const [pw, setPw] = useState<NewPasswordState>({ password: '', confirm: '' });
+  const [agree, setAgree] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -18,19 +20,25 @@ export default function SignupPage() {
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
-    if (password.length < 8) return setError('Use at least 8 characters.');
-    if (password !== confirm) return setError('The passwords do not match.');
+    const em = email.trim();
+    if (!EMAIL_RE.test(em)) return setError('Enter a valid email address.');
+    if (!agree) return setError('Please confirm you have read how StashIt handles your data.');
     setBusy(true);
+    const problem = await checkNewPassword(pw, [em, name]);
+    if (problem) {
+      setBusy(false);
+      return setError(problem);
+    }
     const { data, error } = await supabaseBrowser().auth.signUp({
-      email: email.trim(),
-      password,
-      options: { emailRedirectTo: `${window.location.origin}/auth/confirm?next=/budget` },
+      email: em,
+      password: pw.password,
+      options: { emailRedirectTo: `${window.location.origin}/auth/confirm?next=/welcome` },
     });
     setBusy(false);
-    if (error) return setError(error.message);
-    if (data.session) {
-      router.replace('/budget');
-      router.refresh();
+    if (error) return setError(/already registered|already exists/i.test(error.message) ? 'An account with this email already exists. Sign in instead.' : error.message);
+    setPw({ password: '', confirm: '' });
+    if (data.session && data.user?.email_confirmed_at) {
+      window.location.assign('/welcome');
     } else {
       setSent(true);
     }
@@ -38,43 +46,52 @@ export default function SignupPage() {
 
   if (sent) {
     return (
-      <AuthShell title="Check your email">
+      <AuthShell title="Check your email" mood="happy">
         <p>
-          We sent a confirmation link to <strong>{email}</strong>. Open it on this device to finish creating your account.
+          We sent a confirmation link to <strong>{email.trim()}</strong>. Open it to verify your address — your account can&apos;t see any money pages until you do.
         </p>
-        <p className="small muted">
-          Didn&apos;t get it? Check spam, or <Link href="/login">sign in</Link> if you already confirmed.
+        <ul className="small muted">
+          <li>The link works once and expires after a while.</li>
+          <li>Check spam or promotions if you can&apos;t find it.</li>
+        </ul>
+        <ResendConfirmation email={email.trim()} />
+        <p className="small muted" style={{ marginTop: 16 }}>
+          Already confirmed? <Link href="/login">Sign in</Link>
         </p>
       </AuthShell>
     );
   }
 
   return (
-    <AuthShell title="Create account" subtitle="Email and password. Your data is private to your account.">
-      <form onSubmit={onSubmit}>
+    <AuthShell title="Create your StashIt" subtitle="Grow your money, grow your future. It takes about a minute.">
+      <GoogleButton next="/welcome" />
+      <form onSubmit={onSubmit} noValidate>
+        <div className="field">
+          <label htmlFor="name">
+            First name <span className="hint">optional — used to personalise greetings</span>
+          </label>
+          <input id="name" autoComplete="given-name" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />
+        </div>
         <div className="field">
           <label htmlFor="email">Email</label>
-          <input id="email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+          <input id="email" type="email" inputMode="email" autoComplete="email" autoCapitalize="none" required value={email} onChange={(e) => setEmail(e.target.value)} />
         </div>
-        <div className="field">
-          <label htmlFor="password">
-            Password <span className="hint">at least 8 characters</span>
-          </label>
-          <input id="password" type="password" autoComplete="new-password" required minLength={8} value={password} onChange={(e) => setPassword(e.target.value)} />
-        </div>
-        <div className="field">
-          <label htmlFor="confirm">Confirm password</label>
-          <input id="confirm" type="password" autoComplete="new-password" required value={confirm} onChange={(e) => setConfirm(e.target.value)} />
-        </div>
+        <NewPasswordFields value={pw} onChange={setPw} personal={[email, name]} />
+        <label className="checkbox" style={{ alignItems: 'flex-start', fontWeight: 400 }}>
+          <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} style={{ marginTop: 4 }} />
+          <span className="small">
+            I understand StashIt stores only the transactions I confirm. Statements are read on my device and not uploaded, and nothing is shared with a partner unless I choose to.
+          </span>
+        </label>
         {error && (
-          <p className="alert error" role="alert">
+          <p className="alert error" role="alert" style={{ marginTop: 12 }}>
             {error}
           </p>
         )}
-        <button type="submit" disabled={busy}>
-          {busy ? 'Creating…' : 'Create account'}
+        <button type="submit" className="block" disabled={busy} style={{ marginTop: 16 }}>
+          {busy ? 'Creating your account…' : 'Create account'}
         </button>
-        <p className="small muted" style={{ marginBottom: 0 }}>
+        <p className="small muted" style={{ marginTop: 16 }}>
           Already have an account? <Link href="/login">Sign in</Link>
         </p>
       </form>

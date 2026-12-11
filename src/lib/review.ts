@@ -12,6 +12,12 @@ import type { Category, Direction, TxnKind } from './types';
 export interface ReviewRow {
   index: number;
   type: string;
+  merchant: string;
+  currency: string; // currency of debit/credit
+  originalAmount: Cents | null;
+  originalCurrency: string | null;
+  reference: string | null;
+  confidence: number | null;
   rawText: string; // original wrapped lines, shown in the preview only
   txnDate: string; // editable, '' if unreadable
   description: string;
@@ -32,6 +38,10 @@ export interface ReviewRow {
 
 export interface ReviewState {
   bank: string;
+  bankName: string;
+  currency: string;
+  sourceType: 'pdf' | 'pdf_ocr' | 'csv' | 'xlsx';
+  docType: string;
   periodStart: string | null;
   periodEnd: string | null;
   openingBalance: Cents | null;
@@ -46,13 +56,41 @@ function directionOf(debit: Cents | null, credit: Cents | null): Direction | nul
   return null;
 }
 
+/** Built-in rule categories (legacy names) → default catalogue keys. */
+const RULE_CATEGORY_KEY: Record<string, string> = {
+  Food: 'food',
+  Transport: 'transport',
+  'School Related': 'education',
+  'Shopping & Lifestyle': 'shopping',
+  Bills: 'bills',
+  Entertainment: 'entertainment',
+  Other: 'other',
+};
+
+/** Find the user's category for a rule result: by catalogue key first, then by name. */
+export function resolveCategory(name: string | null, categories: Category[]): string | null {
+  if (!name) return null;
+  const live = categories.filter((c) => !c.archived);
+  const key = RULE_CATEGORY_KEY[name] ?? null;
+  const byKey = key ? live.find((c) => c.system_key === key && !c.parent_id) : undefined;
+  if (byKey) return byKey.id;
+  return live.find((c) => c.name.toLowerCase() === name.toLowerCase())?.id ?? null;
+}
+
+function incomeCategory(desc: string, categories: Category[]): string | null {
+  const key = /SALARY|PAYROLL/i.test(desc) ? 'salary' : /INTEREST|REBATE|CASH ?BACK|DIVIDEND/i.test(desc) ? 'other_income' : null;
+  return key ? (categories.find((c) => c.system_key === key && !c.archived)?.id ?? null) : null;
+}
+
+export const LOW_CONFIDENCE = 0.7;
+
 export async function buildReview(
   parsed: ParseResult,
   categories: Category[],
   userRules: UserRule[],
   savedHashes: string[],
+  opts: { sourceType?: ReviewState['sourceType'] } = {},
 ): Promise<ReviewState> {
-  const byName = new Map(categories.map((c) => [c.name.toLowerCase(), c.id]));
   const keyed = parsed.rows.map((r) => {
     const direction = directionOf(r.debit, r.credit);
     return { txnDate: r.txnDate, direction, amount: r.debit ?? r.credit, description: r.description };
@@ -60,14 +98,29 @@ export async function buildReview(
   const hashes = await Promise.all(keyed.map((k) => rowSourceHash(k)));
   const overlaps = findOverlaps(hashes, savedHashes);
   const fingerprint = await statementFingerprint(parsed.bank, parsed.periodStart, parsed.periodEnd, keyed);
+  const currency = parsed.currency ?? 'SGD';
 
   const rows: ReviewRow[] = parsed.rows.map((r, i) => {
     const direction = keyed[i].direction ?? 'debit';
     const rule = categorise({ type: r.type, description: r.description, direction }, userRules);
-    const unreadable = r.issues.some((x) => x !== 'balance_mismatch');
+    const unreadable = r.issues.some((x) => x !== 'balance_mismatch' && x !== 'uncertain_direction');
+    const uncertain = r.issues.includes('uncertain_direction');
+    const lowConfidence = r.confidence != null && r.confidence < LOW_CONFIDENCE;
+    const categoryId = rule.kind === 'income' ? incomeCategory(r.description, categories) : resolveCategory(rule.category, categories);
+    const reasons = [
+      rule.reason,
+      uncertain ? 'Check whether this is money in or out' : null,
+      lowConfidence && !uncertain ? 'Read with low confidence — check the details' : null,
+    ].filter(Boolean);
     return {
       index: i,
       type: r.type,
+      merchant: r.merchant ?? '',
+      currency: r.currency ?? currency,
+      originalAmount: r.originalAmount ?? null,
+      originalCurrency: r.originalCurrency ?? null,
+      reference: r.reference ?? null,
+      confidence: r.confidence ?? null,
       rawText: r.rawLines.join('\n'),
       txnDate: r.txnDate ?? '',
       description: r.description,
@@ -75,9 +128,9 @@ export async function buildReview(
       credit: r.credit,
       balance: r.balance,
       kind: rule.kind,
-      categoryId: rule.category ? (byName.get(rule.category.toLowerCase()) ?? null) : null,
-      needsReview: rule.needsReview,
-      reason: rule.reason,
+      categoryId,
+      needsReview: rule.needsReview || uncertain || lowConfidence,
+      reason: reasons.join(' · '),
       include: !unreadable && !overlaps.has(i),
       note: '',
       parserIssues: r.issues,
@@ -89,6 +142,10 @@ export async function buildReview(
 
   return {
     bank: parsed.bank,
+    bankName: parsed.bankName ?? parsed.bank,
+    currency,
+    sourceType: opts.sourceType ?? 'pdf',
+    docType: parsed.docType ?? 'bank',
     periodStart: parsed.periodStart,
     periodEnd: parsed.periodEnd,
     openingBalance: parsed.openingBalance,
@@ -117,6 +174,12 @@ export interface SaveTxn {
   needs_review: boolean;
   note: string | null;
   source_hash: string;
+  merchant: string | null;
+  currency: string;
+  original_amount: number | null;
+  original_currency: string | null;
+  reference: string | null;
+  confidence: number | null;
 }
 
 export interface SavePayload {
@@ -124,6 +187,9 @@ export interface SavePayload {
   fingerprint: string;
   period_start: string | null;
   period_end: string | null;
+  currency: string;
+  source_type: ReviewState['sourceType'];
+  account_id: string | null;
   transactions: SaveTxn[];
 }
 
@@ -144,7 +210,7 @@ export function rowErrors(r: ReviewRow): string[] {
   return errs;
 }
 
-export function buildSavePayload(state: ReviewState): { payload: SavePayload; errors: RowError[] } {
+export function buildSavePayload(state: ReviewState, opts: { accountId?: string | null } = {}): { payload: SavePayload; errors: RowError[] } {
   const errors: RowError[] = [];
   const transactions: SaveTxn[] = [];
   for (const r of state.rows) {
@@ -162,10 +228,16 @@ export function buildSavePayload(state: ReviewState): { payload: SavePayload; er
       amount: cents / 100,
       direction,
       kind: r.kind,
-      category_id: r.kind === 'expense' || r.kind === 'refund' ? r.categoryId : null,
+      category_id: r.kind === 'transfer' ? null : r.categoryId,
       needs_review: r.needsReview,
       note: r.note.trim() ? r.note.trim().slice(0, 500) : null,
       source_hash: r.sourceHash,
+      merchant: r.merchant.trim() ? r.merchant.trim().slice(0, 120) : null,
+      currency: r.currency,
+      original_amount: r.originalAmount != null && r.originalCurrency ? r.originalAmount / 100 : null,
+      original_currency: r.originalAmount != null && r.originalCurrency ? r.originalCurrency : null,
+      reference: r.reference ? r.reference.slice(0, 80) : null,
+      confidence: r.confidence,
     });
   }
   return {
@@ -174,6 +246,9 @@ export function buildSavePayload(state: ReviewState): { payload: SavePayload; er
       fingerprint: state.fingerprint,
       period_start: state.periodStart,
       period_end: state.periodEnd,
+      currency: state.currency,
+      source_type: state.sourceType,
+      account_id: opts.accountId ?? null,
       transactions,
     },
     errors,

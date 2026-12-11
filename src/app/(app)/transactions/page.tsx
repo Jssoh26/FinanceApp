@@ -1,149 +1,247 @@
 'use client';
 
-import { useSearchParams } from 'next/navigation';
-import { Suspense, useMemo, useState } from 'react';
+import Link from 'next/link';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { Suspense, useEffect, useMemo, useState } from 'react';
 import { useFinance } from '@/components/FinanceProvider';
-import { CategorySelect, MonthSelect } from '@/components/inputs';
-import { currentMonthSG, monthLabel, monthOf } from '@/lib/dates';
-import { deleteTransaction, updateTransaction } from '@/lib/data';
-import { formatSGD } from '@/lib/money';
+import { TransactionDrawer } from '@/components/TransactionForm';
+import { Alert, EmptyState, PageHead } from '@/components/ui';
+import { Icon } from '@/components/Icon';
+import { orderedCategories } from '@/components/inputs';
+import { addMonths, monthLabel, monthOf } from '@/lib/dates';
+import { updateTransaction } from '@/lib/data';
 import { categorySpendForMonth, isTransactionCounted, monthsWithData } from '@/lib/summary';
-import { TXN_KINDS, type Transaction, type TxnKind } from '@/lib/types';
+import { merchantLabel } from '@/lib/analytics';
+import { KIND_LABELS, TXN_KINDS, type Transaction, type TxnKind } from '@/lib/types';
+
+const PAGE = 50;
 
 function TransactionsInner() {
-  const { data, finance, reload, month, setMonth } = useFinance();
+  const f = useFinance();
+  const { data, finance, reload, month, setMonth, fmt, fmtDate, catById, today, currency } = f;
   const params = useSearchParams();
+  const router = useRouter();
+  const [scope, setScope] = useState<'month' | 'all'>('month');
+  const [query, setQuery] = useState('');
+  const [kind, setKind] = useState<'' | TxnKind>('');
+  const [cat, setCat] = useState('');
   const [onlyReview, setOnlyReview] = useState(params.get('review') === '1');
-  const [busy, setBusy] = useState<string | null>(null);
+  const [page, setPage] = useState(0);
+  const [editing, setEditing] = useState<Transaction | null>(null);
+  const [adding, setAdding] = useState(params.get('add') === '1');
   const [error, setError] = useState<string | null>(null);
 
-  const months = useMemo(() => [currentMonthSG(), ...monthsWithData(finance)], [finance]);
-  const spend = useMemo(() => categorySpendForMonth(month, finance), [month, finance]);
-  const rows = data.transactions
-    .filter((t) => monthOf(t.txn_date) === month && (!onlyReview || t.needs_review))
-    .sort((a, b) => a.txn_date.localeCompare(b.txn_date));
+  useEffect(() => {
+    if (params.get('add') === '1') setAdding(true);
+  }, [params]);
 
-  async function patch(t: Transaction, p: Parameters<typeof updateTransaction>[1]) {
-    setBusy(t.id);
+  const months = useMemo(() => [monthOf(today), ...monthsWithData(finance)], [finance, today]);
+  const spendByMonth = useMemo(() => new Map<string, ReturnType<typeof categorySpendForMonth>>(), [finance]); // eslint-disable-line react-hooks/exhaustive-deps
+  const spendFor = (m: string) => {
+    let s = spendByMonth.get(m);
+    if (!s) {
+      s = categorySpendForMonth(m, finance);
+      spendByMonth.set(m, s);
+    }
+    return s;
+  };
+
+  const q = query.trim().toLowerCase();
+  const rows = useMemo(
+    () =>
+      data.transactions
+        .filter(
+          (t) =>
+            (scope === 'all' || monthOf(t.txn_date) === month) &&
+            (!onlyReview || t.needs_review) &&
+            (!kind || t.kind === kind) &&
+            (!cat || t.category_id === cat || catById.get(t.category_id ?? '')?.parent_id === cat) &&
+            (!q || `${t.description} ${t.merchant ?? ''} ${t.note ?? ''}`.toLowerCase().includes(q)),
+        )
+        .sort((a, b) => b.txn_date.localeCompare(a.txn_date) || b.created_at.localeCompare(a.created_at)),
+    [data.transactions, scope, month, onlyReview, kind, cat, q, catById],
+  );
+  useEffect(() => setPage(0), [scope, month, onlyReview, kind, cat, q]);
+  const shown = rows.slice(page * PAGE, page * PAGE + PAGE);
+  const converted = new Map(finance.transactions.map((t) => [t.id, t]));
+  const totalOut = rows.reduce((n, t) => n + (t.kind === 'expense' ? (converted.get(t.id)?.amount ?? 0) : t.kind === 'refund' ? -(converted.get(t.id)?.amount ?? 0) : 0), 0);
+  const reviewCount = data.transactions.filter((t) => t.needs_review).length;
+
+  async function markOk(t: Transaction) {
     setError(null);
     try {
-      const next = { ...p };
-      if (next.kind && (next.kind === 'expense' || next.kind === 'refund') && !t.category_id) {
-        next.category_id = data.categories.find((c) => c.name === 'Other')?.id ?? null;
-      }
-      await updateTransaction(t.id, next);
+      await updateTransaction(t.id, { needs_review: false });
       await reload();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not save.');
-    } finally {
-      setBusy(null);
     }
   }
 
-  async function remove(t: Transaction) {
-    if (!window.confirm('Delete this transaction?')) return;
-    setBusy(t.id);
-    try {
-      await deleteTransaction(t.id);
-      await reload();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not delete.');
-    } finally {
-      setBusy(null);
-    }
-  }
+  const closeAdd = () => {
+    setAdding(false);
+    if (params.get('add')) router.replace('/transactions');
+  };
 
   return (
     <div className="stack">
-      <div className="page-head">
-        <div>
-          <h1>Transactions</h1>
-          <p className="muted" style={{ margin: 0 }}>
-            Saved rows from imported statements. Change the type or category any time; totals update everywhere.
-          </p>
-        </div>
-        <MonthSelect months={months} value={month} onChange={setMonth} />
-      </div>
-      {error && (
-        <p className="alert error" role="alert">
-          {error}
-        </p>
+      <PageHead
+        title="Transactions"
+        subtitle="Everything you've imported, scanned or added. Tap a row to edit; totals update everywhere."
+        actions={
+          <button onClick={() => setAdding(true)}>
+            <Icon name="plus" size={18} /> Quick add
+          </button>
+        }
+      />
+      {error && <Alert kind="error">{error}</Alert>}
+      {reviewCount > 0 && !onlyReview && (
+        <Alert kind="info">
+          {reviewCount} transaction{reviewCount === 1 ? '' : 's'} need a quick check.{' '}
+          <button className="link" onClick={() => setOnlyReview(true)}>
+            Show them
+          </button>
+        </Alert>
       )}
+      {f.missingCurrencies.length > 0 && (
+        <Alert kind="warn">
+          {f.unconvertedCount} transaction(s) in {f.missingCurrencies.join(', ')} have no exchange rate to {currency} yet, so they are left out of totals.{' '}
+          <Link href="/settings/currency">Add a rate</Link>
+        </Alert>
+      )}
+
       <div className="card">
-        <label className="checkbox" style={{ marginBottom: 10 }}>
-          <input type="checkbox" checked={onlyReview} onChange={(e) => setOnlyReview(e.target.checked)} />
-          Only rows that need review
-        </label>
+        <div className="grid grid-auto" style={{ gap: 10 }}>
+          <div className="input-group" style={{ gridColumn: '1 / -1' }}>
+            <input type="search" placeholder="Search description, merchant or note" aria-label="Search transactions" value={query} onChange={(e) => setQuery(e.target.value)} style={{ paddingLeft: 40 }} />
+            <span style={{ position: 'absolute', left: 12, top: 13, color: 'var(--muted)' }} aria-hidden="true">
+              <Icon name="search" size={18} />
+            </span>
+          </div>
+          <div className="row nowrap">
+            <select aria-label="Period" value={scope} onChange={(e) => setScope(e.target.value as 'month' | 'all')} style={{ flex: '0 0 auto', width: 'auto' }}>
+              <option value="month">Month</option>
+              <option value="all">All loaded</option>
+            </select>
+            {scope === 'month' && (
+              <select aria-label="Month" value={month} onChange={(e) => setMonth(e.target.value)}>
+                {[...new Set(months)].sort().reverse().map((m) => (
+                  <option key={m} value={m}>
+                    {monthLabel(m)}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+          <select aria-label="Type" value={kind} onChange={(e) => setKind(e.target.value as TxnKind | '')}>
+            <option value="">All types</option>
+            {TXN_KINDS.map((k) => (
+              <option key={k} value={k}>
+                {KIND_LABELS[k]}
+              </option>
+            ))}
+          </select>
+          <select aria-label="Category" value={cat} onChange={(e) => setCat(e.target.value)}>
+            <option value="">All categories</option>
+            {orderedCategories(data.categories).map(({ cat: c, depth }) => (
+              <option key={c.id} value={c.id}>
+                {depth ? `   ↳ ${c.name}` : c.name}
+              </option>
+            ))}
+          </select>
+          <label className="checkbox" style={{ margin: 0 }}>
+            <input type="checkbox" checked={onlyReview} onChange={(e) => setOnlyReview(e.target.checked)} />
+            Needs review only
+          </label>
+        </div>
+      </div>
+
+      <div className="card">
+        <div className="card-head">
+          <span className="muted small">
+            {rows.length} transaction{rows.length === 1 ? '' : 's'} · spending {fmt(totalOut)}
+            {f.hasEstimates && ' (includes converted amounts — estimates)'}
+          </span>
+          {!f.allHistoryLoaded && scope === 'all' && (
+            <button className="small secondary" onClick={() => f.loadAllHistory()}>
+              Load history before {monthLabel(addMonths(monthOf(data.historyFrom ?? today), 0))}
+            </button>
+          )}
+        </div>
         {rows.length === 0 ? (
-          <p className="muted">No {onlyReview ? 'rows needing review' : 'transactions'} in {monthLabel(month)}.</p>
+          <EmptyState
+            title={data.transactions.length ? 'No matching transactions' : 'No transactions yet'}
+            body={data.transactions.length ? 'Try another month or clear the filters.' : 'Import a statement, scan a receipt or add one by hand.'}
+            action={
+              data.transactions.length ? undefined : (
+                <>
+                  <Link className="button" href="/import">
+                    Import a statement
+                  </Link>
+                  <button className="secondary" onClick={() => setAdding(true)}>
+                    Quick add
+                  </button>
+                </>
+              )
+            }
+          />
         ) : (
-          <div className="table-wrap">
-            <table className="review-table">
-              <thead>
-                <tr>
-                  <th>Date</th>
-                  <th>Description</th>
-                  <th className="num">Amount</th>
-                  <th>Type</th>
-                  <th>Category</th>
-                  <th>Counted</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((t) => {
-                  const counted = isTransactionCounted(t, spend);
-                  return (
-                    <tr key={t.id} className={t.needs_review ? 'flagged' : ''}>
-                      <td style={{ whiteSpace: 'nowrap' }}>{t.txn_date}</td>
-                      <td>
-                        {t.description}
-                        {t.note && <div className="small muted">{t.note}</div>}
-                      </td>
-                      <td className="num">
-                        {t.direction === 'credit' ? '+' : '−'}
-                        {formatSGD(t.amount)}
-                      </td>
-                      <td>
-                        <select aria-label="Type" value={t.kind} disabled={busy === t.id} onChange={(e) => patch(t, { kind: e.target.value as TxnKind, needs_review: false })}>
-                          {TXN_KINDS.map((k) => (
-                            <option key={k} value={k}>
-                              {k[0].toUpperCase() + k.slice(1)}
-                            </option>
-                          ))}
-                        </select>
-                      </td>
-                      <td>
-                        <CategorySelect
-                          ariaLabel="Category"
-                          categories={data.categories}
-                          value={t.category_id}
-                          disabled={busy === t.id || t.kind === 'income' || t.kind === 'transfer'}
-                          allowNone="—"
-                          onChange={(id) => patch(t, { category_id: id, needs_review: false })}
-                        />
-                      </td>
-                      <td className="small">{counted.counted ? <span className="badge good">{counted.why}</span> : <span className="muted">{counted.why}</span>}</td>
-                      <td>
-                        <div className="row" style={{ flexWrap: 'nowrap' }}>
-                          {t.needs_review && (
-                            <button className="small secondary" disabled={busy === t.id} onClick={() => patch(t, { needs_review: false })}>
-                              Looks right
-                            </button>
-                          )}
-                          <button className="small secondary" disabled={busy === t.id} onClick={() => remove(t)} aria-label="Delete transaction">
-                            Delete
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+          <ul className="list">
+            {shown.map((t) => {
+              const c = catById.get(t.category_id ?? '');
+              const counted = isTransactionCounted(converted.get(t.id) ?? t, spendFor(monthOf(t.txn_date)));
+              const inflow = t.direction === 'credit';
+              return (
+                <li key={t.id}>
+                  <button className="list-button" onClick={() => setEditing(t)} aria-label={`Edit ${merchantLabel(t.merchant, t.description)}, ${fmt(t.amount, t.currency)}`}>
+                    <span className="cat-icon" style={{ background: c?.color ?? 'var(--surface-3)' }}>
+                      <Icon name={t.kind === 'transfer' ? 'refresh' : (c?.icon ?? 'circle-ellipsis')} size={17} />
+                    </span>
+                    <span className="grow" style={{ minWidth: 0 }}>
+                      <span className="truncate" style={{ display: 'block', fontWeight: 650 }}>
+                        {merchantLabel(t.merchant, t.description)}
+                      </span>
+                      <span className="small muted truncate" style={{ display: 'block' }}>
+                        {fmtDate(t.txn_date)} · {t.kind === 'expense' ? (c?.name ?? 'Uncategorised') : KIND_LABELS[t.kind]}
+                        {t.source === 'receipt' ? ' · receipt' : ''}
+                        {(t.kind === 'expense' || t.kind === 'refund') && !counted.counted ? ` · ${counted.why}` : ''}
+                      </span>
+                    </span>
+                    <span style={{ textAlign: 'right' }}>
+                      <span className="num" style={{ display: 'block', fontWeight: 700, color: inflow ? 'var(--good)' : undefined }}>
+                        {inflow ? '+' : '−'}
+                        {fmt(t.amount, t.currency)}
+                      </span>
+                      {t.needs_review && <span className="badge warn">Check</span>}
+                    </span>
+                  </button>
+                  {t.needs_review && (
+                    <button className="small secondary" onClick={() => markOk(t)} aria-label={`Mark ${merchantLabel(t.merchant, t.description)} as checked`}>
+                      <Icon name="check" size={16} />
+                      <span className="hide-sm">Looks right</span>
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {rows.length > PAGE && (
+          <div className="row" style={{ justifyContent: 'center', marginTop: 12 }}>
+            <button className="secondary small" disabled={page === 0} onClick={() => setPage((p) => p - 1)}>
+              Previous
+            </button>
+            <span className="small muted">
+              Page {page + 1} of {Math.ceil(rows.length / PAGE)}
+            </span>
+            <button className="secondary small" disabled={(page + 1) * PAGE >= rows.length} onClick={() => setPage((p) => p + 1)}>
+              Next
+            </button>
           </div>
         )}
       </div>
+
+      <TransactionDrawer open={adding} onClose={closeAdd} />
+      <TransactionDrawer open={!!editing} txn={editing} onClose={() => setEditing(null)} />
     </div>
   );
 }

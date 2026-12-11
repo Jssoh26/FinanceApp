@@ -8,7 +8,7 @@
  */
 import ExcelJS from 'exceljs';
 import { monthLabel, monthName } from '../dates';
-import { fromCents, type Cents } from '../money';
+import { currencySymbol, fromCents, type Cents } from '../money';
 import type { AllowanceResult } from '../budget';
 import type { SuggestionResult } from '../suggestions';
 import { categorySpendForMonth, isTransactionCounted, type FinanceData, type MonthSummary } from '../summary';
@@ -22,8 +22,16 @@ const NET_FILL = 'FFDDE3EA';
 const UNDER_FILL = 'FF93C47D';
 const OVER_FILL = 'FFE06666';
 const MONTH_FILLS = ['FFF4CCCC', 'FFFCE5CD', 'FFFFF2CC', 'FFD9EAD3', 'FFD0E0E3', 'FFCFE2F3', 'FFD9D2E9', 'FFEAD1DC', 'FFE6B8AF', 'FFB6D7A8', 'FFA2C4C9', 'FFB4A7D6'];
-const MONEY = '"S$"#,##0.00;-"S$"#,##0.00';
-const OVER_UNDER = '"Under ""S$"#,##0.00;"Over ""S$"#,##0.00;"On target"';
+// Number formats follow the export currency (set at the start of buildWorkbook).
+let SYM = 'S$';
+let MONEY = '"S$"#,##0.00;-"S$"#,##0.00';
+let OVER_UNDER = '"Under ""S$"#,##0.00;"Over ""S$"#,##0.00;"On target"';
+
+function setCurrency(currency: string) {
+  SYM = currencySymbol(currency).replace(/"/g, '');
+  MONEY = `"${SYM}"#,##0.00;-"${SYM}"#,##0.00`;
+  OVER_UNDER = `"Under ""${SYM}"#,##0.00;"Over ""${SYM}"#,##0.00;"On target"`;
+}
 
 export const MAIN_HEADERS = ['Month', 'Earn/Spend', 'Category', 'Amount', 'Carryover', 'Target', 'Over/Under', 'Notes'] as const;
 
@@ -55,12 +63,15 @@ export interface ExportInput {
   allowance: AllowanceResult | null;
   suggestions: SuggestionResult;
   today: string;
+  /** Display currency of the amounts (default SGD). */
+  currency?: string;
 }
 
 export function buildWorkbook(input: ExportInput): ExcelJS.Workbook {
   const { summary } = input;
+  setCurrency(input.currency ?? 'SGD');
   const wb = new ExcelJS.Workbook();
-  wb.creator = 'Personal Budget';
+  wb.creator = 'StashIt';
   wb.created = new Date(0); // deterministic; no personal metadata
 
   addMainSheet(wb, input);
@@ -172,7 +183,7 @@ function addMainSheet(wb: ExcelJS.Workbook, { summary }: ExportInput) {
 }
 
 function fmt(c: Cents) {
-  return `S$${(c / 100).toFixed(2)}`;
+  return `${SYM}${(c / 100).toFixed(2)}`;
 }
 
 function addTransactionsSheet(wb: ExcelJS.Workbook, { summary, data }: ExportInput) {
@@ -235,7 +246,7 @@ function addBudgetSheet(wb: ExcelJS.Workbook, { summary, budget, allowance, sugg
   };
 
   put('month', 'Month shown in this workbook', monthLabel(summary.month));
-  put('today', 'Today (Singapore)', today);
+  put('today', 'Today', today);
   put('reset', 'Budget reset date', budget?.reset_date ?? 'Not set');
   if (allowance?.ok) put('days', 'Days remaining (today included, reset date excluded)', allowance.daysRemaining);
   put('avail', 'Current available balance', money(budget?.available_balance ?? 0), MONEY);

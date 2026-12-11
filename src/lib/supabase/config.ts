@@ -23,4 +23,29 @@ function decodeJwtRole(key: string): string | null {
   }
 }
 
-export const PROTECTED_PREFIXES = ['/dashboard', '/budget', '/import', '/manual', '/transactions', '/data'];
+export const PROTECTED_PREFIXES = [
+  '/home',
+  '/dashboard',
+  '/budget',
+  '/import',
+  '/manual',
+  '/transactions',
+  '/data',
+  '/analytics',
+  '/assistant',
+  '/scan',
+  '/goals',
+  '/trips',
+  '/calendar',
+  '/recurring',
+  '/wealth',
+  '/together',
+  '/rewards',
+  '/notifications',
+  '/settings',
+  '/profile',
+  '/welcome',
+];
+
+/** Pages a signed-in but unverified user may still open. */
+export const VERIFY_ALLOWED = ['/verify-email', '/auth/confirm', '/login', '/signup', '/forgot-password', '/update-password', '/setup', '/invite'];

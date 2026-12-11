@@ -7,29 +7,36 @@ import { CategoryChip, MonthSelect, TargetCell } from '@/components/inputs';
 import { AllowanceBreakdown } from '@/components/AllowanceBreakdown';
 import { SpendingPie } from '@/components/SpendingPie';
 import { SourceChoice } from '@/components/SourceChoice';
-import { computeAllowance } from '@/lib/budget';
-import { currentMonthSG, monthLabel, todaySG } from '@/lib/dates';
+import { useSavedAllowance } from '@/components/hooks';
+import { monthLabel, monthOf } from '@/lib/dates';
 import { setUseHistory, upsertMonthSetting } from '@/lib/data';
-import { formatSGD, type Cents } from '@/lib/money';
+import type { Cents } from '@/lib/money';
+import { PageHead, Alert } from '@/components/ui';
 import { computeMonthSummary, monthsWithData, UNCATEGORISED_ID } from '@/lib/summary';
 import { suggestAllocations } from '@/lib/suggestions';
 
-function OverUnder({ v }: { v: Cents | null }) {
+function OverUnder({ v, fmt }: { v: Cents | null; fmt: (c: Cents) => string }) {
   if (v == null) return <span className="muted">—</span>;
   if (v === 0) return <span>On target</span>;
-  return v > 0 ? <span className="under">Under {formatSGD(v)}</span> : <span className="over">Over {formatSGD(-v)}</span>;
+  return v > 0 ? <span className="under">Under {fmt(v)}</span> : <span className="over">Over {fmt(-v)}</span>;
 }
 
 export default function DashboardPage() {
-  const { data, finance, reload, month, setMonth } = useFinance();
+  const { data, finance, reload, month, setMonth, today, currency, fmt: fmtCur, fmtDate } = useFinance();
+  const formatSGD = (c: Cents) => fmtCur(c);
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const today = todaySG();
 
-  const months = useMemo(() => [currentMonthSG(), ...monthsWithData(finance)], [finance]);
-  const summary = useMemo(() => computeMonthSummary(month, finance), [month, finance]);
+  const months = useMemo(() => [monthOf(today), ...monthsWithData(finance)], [finance, today]);
+  const summary = useMemo(() => {
+    const s = computeMonthSummary(month, finance);
+    // Income, savings and debt categories never hold spending; keep the report to spending categories.
+    const kinds = new Map(finance.categories.map((c) => [c.id, c]));
+    return { ...s, rows: s.rows.filter((r) => { const c = kinds.get(r.categoryId); return !c || (c.kind === 'expense' && (!c.archived || r.spent !== 0)); }) };
+  }, [month, finance]);
   const b = data.budget;
-  const allowance = b ? computeAllowance({ available: b.available_balance, bills: b.upcoming_bills, savings: b.savings_set_aside, resetDate: b.reset_date, today }) : null;
+  const saved = useSavedAllowance();
+  const allowance = saved.allowance;
   const useHistory = b?.use_history ?? false;
   const suggestions = suggestAllocations({
     enabled: useHistory,
@@ -67,7 +74,7 @@ export default function DashboardPage() {
     setError(null);
     try {
       const { buildWorkbook, workbookToBytes, exportFileName } = await import('@/lib/export/workbook');
-      const bytes = await workbookToBytes(buildWorkbook({ summary, data: finance, budget: b, allowance, suggestions, today }));
+      const bytes = await workbookToBytes(buildWorkbook({ summary, data: finance, budget: b, allowance, suggestions, today, currency }));
       const blob = new Blob([bytes as BlobPart], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -86,26 +93,20 @@ export default function DashboardPage() {
 
   return (
     <div className="stack">
-      <div className="page-head">
-        <div>
-          <h1>Dashboard</h1>
-          <p className="muted" style={{ margin: 0 }}>
-            {monthLabel(month)} · amounts in SGD
-          </p>
-        </div>
-        <div className="row">
-          <MonthSelect months={months} value={month} onChange={setMonth} />
-          <button onClick={download} disabled={exporting}>
-            {exporting ? 'Preparing…' : 'Download Excel'}
-          </button>
-        </div>
-      </div>
+      <PageHead
+        title="Monthly report"
+        subtitle={`${monthLabel(month)} · amounts in ${currency}`}
+        actions={
+          <>
+            <MonthSelect months={months} value={month} onChange={setMonth} />
+            <button onClick={download} disabled={exporting}>
+              {exporting ? 'Preparing…' : 'Download Excel'}
+            </button>
+          </>
+        }
+      />
 
-      {error && (
-        <p className="alert error" role="alert">
-          {error}
-        </p>
-      )}
+      {error && <Alert kind="error">{error}</Alert>}
       {!b && (
         <p className="alert info">
           Start by <Link href="/budget">setting your budget</Link>, then <Link href="/import">import a statement</Link> or <Link href="/manual">enter monthly totals</Link>.
@@ -154,7 +155,7 @@ export default function DashboardPage() {
       <div className="grid grid-2">
         <div className="card">
           <h2>Spending by category</h2>
-          <SpendingPie rows={summary.rows} />
+          <SpendingPie rows={summary.rows} fmt={formatSGD} />
         </div>
         <div className="card">
           <div className="row" style={{ marginBottom: 8 }}>
@@ -165,7 +166,7 @@ export default function DashboardPage() {
             </Link>
           </div>
           {b && allowance ? (
-            <AllowanceBreakdown result={allowance} available={b.available_balance} bills={b.upcoming_bills} savings={b.savings_set_aside} today={today} resetDate={b.reset_date} />
+            <AllowanceBreakdown result={allowance} available={b.available_balance} bills={b.upcoming_bills} savings={b.savings_set_aside} recurring={saved.recurring} goalPlans={saved.goalPlans} today={today} resetDate={b.reset_date} fmt={formatSGD} fmtDate={fmtDate} />
           ) : (
             <p className="muted">
               <Link href="/budget">Set your balance, bills, savings and reset date</Link> to see your daily allowance.
@@ -228,7 +229,7 @@ export default function DashboardPage() {
                     <td className="num">{formatSGD(r.spent)}</td>
                     <td className="num">{editable ? <TargetCell value={r.target} label={`${r.name} target for ${monthLabel(month)}`} onSave={(v) => saveSetting(r.categoryId, { target: v })} /> : '—'}</td>
                     <td className="num">
-                      <OverUnder v={r.overUnder} />
+                      <OverUnder v={r.overUnder} fmt={formatSGD} />
                     </td>
                     <td className="num">{editable ? <TargetCell allowNegative value={r.carryover} label={`${r.name} carryover for ${monthLabel(month)}`} onSave={(v) => saveSetting(r.categoryId, { carryover: v })} /> : '—'}</td>
                     <td>

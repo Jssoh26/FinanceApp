@@ -2,14 +2,14 @@
 
 import { useState } from 'react';
 import { useFinance } from '@/components/FinanceProvider';
-import { clearAllData, deleteImport, deleteMerchantRule } from '@/lib/data';
-
-function fmtDate(iso: string) {
-  return new Date(iso).toLocaleString('en-SG', { timeZone: 'Asia/Singapore', dateStyle: 'medium', timeStyle: 'short' });
-}
+import Link from 'next/link';
+import { clearAllData, deleteAllReceiptImages, deleteImport, deleteMerchantRule } from '@/lib/data';
+import { KIND_LABELS } from '@/lib/types';
 
 export default function DataPage() {
   const { data, reload } = useFinance();
+  const tz = data.profile.time_zone;
+  const fmtDate = (iso: string) => new Date(iso).toLocaleString('en-SG', { timeZone: tz, dateStyle: 'medium', timeStyle: 'short' });
   const [busy, setBusy] = useState(false);
   const [confirmText, setConfirmText] = useState('');
   const [msg, setMsg] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
@@ -33,10 +33,11 @@ export default function DataPage() {
     <div className="stack">
       <div className="page-head">
         <div>
-          <h1>Your data</h1>
+          <h1>Imports &amp; data</h1>
           <p className="muted" style={{ margin: 0 }}>
-            What&apos;s stored: confirmed transactions (date, description, amount, type, category, note), monthly totals, budget settings and merchant rules. Statement PDFs, account
-            numbers and balances are never stored.
+            What&apos;s stored: confirmed transactions (date, description, merchant, amount, currency, type, category, note), monthly totals, budgets, goals, plans and merchant
+            rules. Statement files, account numbers and printed balances are never stored. Download everything from{' '}
+            <Link href="/settings/privacy">Settings → Privacy &amp; data</Link>.
           </p>
         </div>
       </div>
@@ -65,7 +66,7 @@ export default function DataPage() {
                 {data.imports.map((i) => (
                   <tr key={i.id}>
                     <td>
-                      OCBC FRANK · {i.period_start ?? '?'} to {i.period_end ?? '?'}
+                      {i.bank.replace(/_/g, ' ')} · {i.period_start ?? '?'} to {i.period_end ?? '?'} <span className="badge">{i.source_type}</span>
                     </td>
                     <td className="num">{i.row_count}</td>
                     <td>{fmtDate(i.created_at)}</td>
@@ -107,7 +108,7 @@ export default function DataPage() {
                 {data.rules.map((r) => (
                   <tr key={r.id}>
                     <td>{r.pattern}</td>
-                    <td>{r.kind}</td>
+                    <td>{KIND_LABELS[r.kind]}</td>
                     <td>{r.category_id ? cats.get(r.category_id) : '—'}</td>
                     <td>
                       <button className="small secondary" disabled={busy} onClick={() => run(() => deleteMerchantRule(r.id), 'Rule deleted.')}>
@@ -125,8 +126,9 @@ export default function DataPage() {
       <div className="card" style={{ borderColor: 'var(--bad)' }}>
         <h2>Clear all saved financial data</h2>
         <p>
-          Permanently deletes every imported statement, transaction, manual total, monthly target/carryover, merchant rule and your budget settings. Your account and category
-          names stay. This cannot be undone.
+          Permanently deletes every import, transaction, receipt (and saved receipt image), manual total, monthly target, merchant rule, budget, goal, trip, bill, debt,
+          asset and reward record you own. Your account, profile, categories and household memberships stay. Shared expenses you recorded in a household stay with that
+          household. This cannot be undone.
         </p>
         <div className="field" style={{ maxWidth: 320 }}>
           <label htmlFor="confirm">
@@ -139,6 +141,7 @@ export default function DataPage() {
           disabled={busy || confirmText !== 'DELETE'}
           onClick={() =>
             run(async () => {
+              await deleteAllReceiptImages();
               await clearAllData();
               setConfirmText('');
             }, 'All saved financial data was deleted.')

@@ -9,5 +9,5 @@ export default async function Home() {
   const {
     data: { user },
   } = await sb.auth.getUser();
-  redirect(user ? '/dashboard' : '/login');
+  redirect(user ? (user.email_confirmed_at ? '/home' : '/verify-email') : '/login');
 }

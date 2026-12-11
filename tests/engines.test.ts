@@ -295,6 +295,7 @@ describe('notifications', () => {
     expect(imp.every((n) => n.important && n.topic !== 'goals')).toBe(true);
     const dismissed = buildNotifications({ ...input, states: [{ key: 'budget-over:2026-12:shop', read_at: null, dismissed_at: '2026-12-11' }] as never });
     expect(dismissed.map((n) => n.key)).not.toContain('budget-over:2026-12:shop');
+    expect(buildNotifications(input, { in_app: false })).toEqual([]);
   });
 });
 

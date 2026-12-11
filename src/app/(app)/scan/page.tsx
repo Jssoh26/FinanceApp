@@ -212,7 +212,7 @@ export default function ScanPage() {
       <input ref={fileRef} type="file" accept="image/*" capture="environment" hidden onChange={(e) => (void onFile(e.target.files?.[0]), (e.target.value = ''))} />
 
       {phase.name === 'pick' && (
-        <div className="grid-2">
+        <div className="grid grid-2">
           <button type="button" className="card pick-card" onClick={() => setPhase({ name: 'camera' })}>
             <Icon name="camera" size={28} />
             <strong>Use the camera</strong>
@@ -264,7 +264,7 @@ export default function ScanPage() {
               <h2 id="rc-details" className="card-title">
                 Details
               </h2>
-              <div className="grid-2">
+              <div className="grid grid-2">
                 <Field label="Shop or merchant" htmlFor="rc-merchant">
                   <input id="rc-merchant" value={draft.merchant} maxLength={120} required onChange={(e) => set('merchant', e.target.value)} />
                 </Field>
@@ -300,7 +300,7 @@ export default function ScanPage() {
                   { value: 'refund', label: 'Refund' },
                 ]}
               />
-              <div className="grid-2">
+              <div className="grid grid-2">
                 {trips.length > 0 && (
                   <Field label="Part of a trip?" htmlFor="rc-trip">
                     <select id="rc-trip" value={draft.tripId} onChange={(e) => set('tripId', e.target.value)}>
@@ -363,7 +363,7 @@ export default function ScanPage() {
                   </li>
                 ))}
               </ul>
-              <div className="grid-2">
+              <div className="grid grid-2">
                 <Field label="Service charge" htmlFor="rc-svc">
                   <MoneyInput id="rc-svc" value={draft.serviceCharge} onChange={(v) => set('serviceCharge', v)} />
                 </Field>

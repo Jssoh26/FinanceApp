@@ -42,6 +42,7 @@ export interface NotificationInput {
 }
 
 export function buildNotifications(input: NotificationInput, prefs: NotificationPrefs = {}): AppNotification[] {
+  if (prefs.in_app === false) return [];
   const { today } = input;
   const month = monthOf(today);
   const out: Omit<AppNotification, 'read'>[] = [];

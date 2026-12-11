@@ -9,6 +9,7 @@ import { Logo } from './brand';
 import { Sheet } from './ui';
 import { useFinance } from './FinanceProvider';
 import { useNotifications } from './hooks';
+import { BrowserNotifier } from './BrowserNotifier';
 
 interface NavItem {
   href: string;
@@ -128,6 +129,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="app-shell">
+      <BrowserNotifier enabled={!!data.profile.notification_prefs?.browser} notes={notes} />
       <aside className={`sidebar${collapsed ? ' collapsed' : ''}`} aria-label="Main navigation">
         <div className="brand-row">
           <Link href="/home" className="brand-link" aria-label="StashIt home">

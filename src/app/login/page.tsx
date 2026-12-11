@@ -40,6 +40,11 @@ function LoginForm() {
         {params.get('reset') === 'ok' && <p className="alert ok">Password updated. Sign in with your new password.</p>}
         {params.get('verified') === '1' && <p className="alert ok">Email confirmed. Sign in to continue.</p>}
         {params.get('error') === 'link' && <p className="alert error">That link is invalid or has expired. Sign in, or request a new link.</p>}
+        {params.get('deleted') === '1' && (
+          <p className="alert ok" role="status">
+            Your StashIt account and its data have been deleted.
+          </p>
+        )}
         <div className="field">
           <label htmlFor="email">Email</label>
           <input id="email" type="email" inputMode="email" autoComplete="email" autoCapitalize="none" required value={email} onChange={(e) => setEmail(e.target.value)} />

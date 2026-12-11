@@ -610,6 +610,96 @@ export async function deleteAllReceiptImages(): Promise<void> {
   }
 }
 
+/**
+ * Everything the signed-in user owns, straight from the database (full history, amounts in their
+ * stored decimal form). Other members' rows are never included, except settlements and splits that
+ * name this user. Used only to build a download in the browser.
+ */
+export const EXPORT_TABLES: { table: string; label: string; filter: 'user_id' | 'trips' | 'settlements' | 'shared' }[] = [
+  { table: 'profiles', label: 'Profile', filter: 'user_id' },
+  { table: 'categories', label: 'Categories', filter: 'user_id' },
+  { table: 'transactions', label: 'Transactions', filter: 'user_id' },
+  { table: 'receipts', label: 'Receipts', filter: 'user_id' },
+  { table: 'transaction_items', label: 'Receipt items', filter: 'user_id' },
+  { table: 'manual_entries', label: 'Monthly totals', filter: 'user_id' },
+  { table: 'month_category_settings', label: 'Category targets', filter: 'user_id' },
+  { table: 'budget_settings', label: 'Budget settings', filter: 'user_id' },
+  { table: 'goals', label: 'Goals', filter: 'user_id' },
+  { table: 'goal_contributions', label: 'Goal contributions', filter: 'user_id' },
+  { table: 'trips', label: 'Trips', filter: 'user_id' },
+  { table: 'trip_budget_lines', label: 'Trip budget lines', filter: 'trips' },
+  { table: 'recurring_items', label: 'Bills & income', filter: 'user_id' },
+  { table: 'liabilities', label: 'Debts', filter: 'user_id' },
+  { table: 'liability_payments', label: 'Debt payments', filter: 'user_id' },
+  { table: 'assets', label: 'Assets', filter: 'user_id' },
+  { table: 'net_worth_snapshots', label: 'Net worth history', filter: 'user_id' },
+  { table: 'accounts', label: 'Accounts', filter: 'user_id' },
+  { table: 'imports', label: 'Imports', filter: 'user_id' },
+  { table: 'merchant_rules', label: 'Merchant rules', filter: 'user_id' },
+  { table: 'fx_rates', label: 'Exchange rates', filter: 'user_id' },
+  { table: 'household_members', label: 'Shared spaces', filter: 'user_id' },
+  { table: 'sharing_settings', label: 'Sharing settings', filter: 'user_id' },
+  { table: 'shared_expenses', label: 'Shared expenses', filter: 'shared' },
+  { table: 'expense_splits', label: 'Expense splits', filter: 'user_id' },
+  { table: 'settlements', label: 'Settlements', filter: 'settlements' },
+  { table: 'challenges', label: 'Challenges', filter: 'user_id' },
+  { table: 'weekly_reviews', label: 'Weekly reviews', filter: 'user_id' },
+  { table: 'achievement_unlocks', label: 'Badges', filter: 'user_id' },
+];
+
+export async function exportMyData(onProgress?: (done: number, total: number) => void): Promise<{ table: string; label: string; rows: Row[] }[]> {
+  const sb = supabaseBrowser();
+  const me = await uid();
+  const out: { table: string; label: string; rows: Row[] }[] = [];
+  let tripIds: string[] = [];
+  for (const [i, t] of EXPORT_TABLES.entries()) {
+    onProgress?.(i, EXPORT_TABLES.length);
+    const rows: Row[] = [];
+    if (t.filter === 'trips' && tripIds.length === 0) {
+      out.push({ ...t, rows });
+      continue;
+    }
+    for (let from = 0; ; from += PAGE) {
+      let q = sb.from(t.table).select('*');
+      if (t.filter === 'user_id') q = q.eq('user_id', me);
+      else if (t.filter === 'trips') q = q.in('trip_id', tripIds);
+      else if (t.filter === 'settlements') q = q.or(`from_user.eq.${me},to_user.eq.${me}`);
+      else q = q.or(`paid_by.eq.${me},created_by.eq.${me}`);
+      const { data, error } = await q.range(from, from + PAGE - 1);
+      if (error) fail(error);
+      rows.push(...((data ?? []) as Row[]));
+      if (!data || data.length < PAGE) break;
+    }
+    if (t.table === 'trips') tripIds = rows.map((r) => String(r.id));
+    out.push({ ...t, rows });
+  }
+  onProgress?.(EXPORT_TABLES.length, EXPORT_TABLES.length);
+  return out;
+}
+
+/** Save exchange rates (fetched or typed). The same pair and date is replaced. */
+export async function saveFxRates(rates: FxRate[]): Promise<void> {
+  if (!rates.length) return;
+  const me = await uid();
+  const { error } = await supabaseBrowser()
+    .from('fx_rates')
+    .upsert(
+      rates.map((r) => ({ user_id: me, base: r.base, quote: r.quote, rate_date: r.rate_date, rate: r.rate, source: r.source, fetched_at: new Date().toISOString() })),
+      { onConflict: 'user_id,base,quote,rate_date' },
+    );
+  if (error) fail(error);
+}
+
+export async function deleteFxRate(r: Pick<FxRate, 'base' | 'quote' | 'rate_date'>): Promise<void> {
+  await deleteRow('fx_rates', { base: r.base, quote: r.quote, rate_date: r.rate_date });
+}
+
+/** Clear stored photo references after the photos themselves were removed. */
+export async function clearReceiptImagePaths(): Promise<void> {
+  const { error } = await supabaseBrowser().from('receipts').update({ image_path: null }).eq('user_id', await uid()).not('image_path', 'is', null);
+  if (error) fail(error);
+}
+
 export async function deleteAccount(): Promise<void> {
   await deleteAllReceiptImages();
   await rpc('delete_my_account', { p_confirm: 'DELETE MY ACCOUNT' });

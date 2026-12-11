@@ -93,7 +93,7 @@ const resetLA = await as(A, `insert into public.budget_settings (available_balan
 check("reset date uses the user's own time zone", resetLA.ok, resetLA.message);
 
 // ---------- personal data of A ----------
-const cat = async (u, key) => (await one(u, 'select id from public.categories where system_key = $1', [key])).id;
+const cat = async (u, key) => (await one(u, 'select id from public.categories where system_key = $1 and user_id = auth.uid()', [key])).id;
 const foodA = await cat(A, 'food');
 const shopA = await cat(A, 'shopping');
 const salaryA = await cat(A, 'salary');

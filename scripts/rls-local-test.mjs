@@ -165,6 +165,21 @@ check("B cannot re-point their transaction at A's category", !moveCat.ok && move
 const steal = await as(B, `update public.transactions set user_id = $1 where id = $2`, [A, txnB]);
 check('B cannot hand a row over to A (update with check)', !steal.ok && steal.code === '42501', steal.code);
 
+// ---------- receipts attached to an existing transaction ----------
+const receiptPayload = (cat) =>
+  JSON.stringify({ receipt: { merchant: 'Cafe', purchase_date: '2026-11-03', currency: 'SGD', total: 5.2 }, items: [{ name: 'Latte', amount: 5.2, line_type: 'item', category_id: cat }] });
+const attachBtoA = await as(B, 'select public.attach_receipt($1, $2::jsonb)', [txnA, receiptPayload(null)]);
+check("B cannot attach a receipt to A's transaction", !attachBtoA.ok && attachBtoA.code === 'P0002', attachBtoA.code);
+const attachBwithACat = await as(B, 'select public.attach_receipt($1, $2::jsonb)', [txnB, receiptPayload(foodA)]);
+check("B cannot attach receipt items that use A's category", !attachBwithACat.ok && attachBwithACat.code === '23503', attachBwithACat.code);
+const attachB = await as(B, 'select public.attach_receipt($1, $2::jsonb)', [txnB, receiptPayload(foodB)]);
+check('B can attach a receipt to their own transaction', attachB.ok, attachB.message);
+const attachAgain = await as(B, 'select public.attach_receipt($1, $2::jsonb)', [txnB, receiptPayload(foodB)]);
+check('A transaction takes only one receipt', !attachAgain.ok && attachAgain.code === '23505', attachAgain.code);
+check("A sees none of B's receipts or items", (await as(A, 'select (select count(*) from public.receipts) + (select count(*) from public.transaction_items) as n')).rows[0].n === '0');
+const anonAttach = await as(null, 'select public.attach_receipt($1, $2::jsonb)', [txnB, receiptPayload(null)]);
+check('anon cannot call attach_receipt', !anonAttach.ok && anonAttach.code === '42501', anonAttach.code);
+
 const clearB = await as(B, 'select public.clear_my_financial_data()');
 check('B clears their own data', clearB.ok && (await as(B, 'select count(*)::int n from public.transactions')).rows[0].n === 0);
 

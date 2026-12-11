@@ -91,6 +91,13 @@ export default function TripsPage() {
       clearNew();
     }
   }, [newFlag, clearNew]);
+  const [openFlag, clearOpen] = useQueryFlag('open');
+  useEffect(() => {
+    if (openFlag) {
+      setOpenId(openFlag);
+      clearOpen();
+    }
+  }, [openFlag, clearOpen]);
 
   const trips = [...data.trips].sort((a, b) => a.start_date.localeCompare(b.start_date));
   const upcoming = trips.filter((t) => t.end_date >= today && t.status !== 'cancelled' && t.status !== 'completed');

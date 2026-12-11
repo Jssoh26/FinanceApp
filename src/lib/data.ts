@@ -521,7 +521,7 @@ export interface ReceiptPayload {
   discount: Cents | null;
   ocr_confidence: number | null;
   image_path: string | null;
-  items: { name: string; quantity: number; unit_price: Cents | null; amount: Cents; line_type: 'item' | 'discount' | 'tax' | 'service' | 'rounding'; category_id: string | null }[];
+  items: { name: string; quantity: number; unit_price: Cents | null; amount: Cents; line_type: 'item' | 'discount' | 'tax' | 'service' | 'other'; category_id: string | null }[];
 }
 
 export async function saveReceipt(p: ReceiptPayload): Promise<string> {
@@ -543,21 +543,44 @@ export async function saveReceipt(p: ReceiptPayload): Promise<string> {
         trip_id: p.trip_id,
         household_id: p.household_id,
       },
-      receipt: {
-        merchant: p.merchant,
-        purchase_date: p.txn_date,
-        currency: p.currency,
-        subtotal: d(p.subtotal),
-        tax: d(p.tax),
-        discount: d(p.discount),
-        total: d(p.amount),
-        payment_method: p.payment_method,
-        ocr_confidence: p.ocr_confidence,
-        image_path: p.image_path,
-      },
-      items: p.items.map((i) => ({ ...i, unit_price: d(i.unit_price), amount: d(i.amount) })),
+      ...receiptMeta(p),
     },
   });
+}
+
+function receiptMeta(p: ReceiptPayload) {
+  const d = (c: Cents | null) => (c == null ? null : fromCents(c));
+  return {
+    receipt: {
+      merchant: p.merchant,
+      purchase_date: p.txn_date,
+      currency: p.currency,
+      subtotal: d(p.subtotal),
+      tax: d(p.tax),
+      discount: d(p.discount),
+      total: d(p.amount),
+      payment_method: p.payment_method,
+      ocr_confidence: p.ocr_confidence,
+      image_path: p.image_path,
+    },
+    items: p.items.map((i) => ({ ...i, unit_price: d(i.unit_price), amount: d(i.amount) })),
+  };
+}
+
+/** Attach a scanned receipt to a transaction that already exists (e.g. imported from a statement). */
+export async function attachReceipt(transactionId: string, p: ReceiptPayload): Promise<string> {
+  try {
+    return await rpc<string>('attach_receipt', { p_transaction_id: transactionId, payload: receiptMeta(p) });
+  } catch (e) {
+    if (e instanceof DataError && e.code === '23505') throw new DataError('That transaction already has a receipt. Save this one as a new transaction instead.', e.code);
+    if (e instanceof DataError && e.code === 'P0002') throw new DataError('That transaction no longer exists. Save this receipt as a new transaction instead.', e.code);
+    throw e;
+  }
+}
+
+/** Remove one stored receipt image (e.g. when saving the receipt failed after the upload). */
+export async function removeReceiptImage(path: string): Promise<void> {
+  await supabaseBrowser().storage.from('receipts').remove([path]);
 }
 
 /** Upload a receipt image to the private bucket (only when the user chose to keep originals). */

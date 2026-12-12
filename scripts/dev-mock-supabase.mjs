@@ -113,6 +113,15 @@ function bearerUser(req) {
 }
 
 // ---------- http helpers ----------
+/** Like PostgREST: `Accept: application/vnd.pgrst.object+json` (supabase-js .single()) wants exactly one row. */
+function sendRows(req, res, status, rows, extra = {}) {
+  if ((req.headers.accept ?? '').includes('vnd.pgrst.object')) {
+    if (rows.length !== 1) return send(res, 406, { code: 'PGRST116', message: 'JSON object requested, multiple (or no) rows returned', details: `The result contains ${rows.length} rows`, hint: null });
+    return send(res, status, rows[0]);
+  }
+  return send(res, status, rows, extra);
+}
+
 function send(res, status, body, extra = {}) {
   res.writeHead(status, {
     'Content-Type': 'application/json',
@@ -229,11 +238,7 @@ async function handleRest(req, res, url) {
       const limit = url.searchParams.get('limit') ? `limit ${Number(url.searchParams.get('limit'))}` : '';
       const offset = url.searchParams.get('offset') ? `offset ${Number(url.searchParams.get('offset'))}` : '';
       const r = await asRole(user, (c) => c.query(`select ${sel} from public."${table}" ${where} ${order} ${limit} ${offset}`, values));
-      if ((req.headers.accept ?? '').includes('vnd.pgrst.object')) {
-        if (r.rows.length !== 1) return send(res, 406, { code: 'PGRST116', message: 'JSON object requested, multiple (or no) rows returned', details: `The result contains ${r.rows.length} rows`, hint: null });
-        return send(res, 200, r.rows[0]);
-      }
-      return send(res, 200, r.rows, { 'Content-Range': `0-${Math.max(r.rows.length - 1, 0)}/*` });
+      return sendRows(req, res, 200, r.rows, { 'Content-Range': `0-${Math.max(r.rows.length - 1, 0)}/*` });
     }
 
     if (req.method === 'POST') {
@@ -253,7 +258,7 @@ async function handleRest(req, res, url) {
           : `on conflict (${target.join(', ')}) do update set ${updatable.map((c) => `"${c}" = excluded."${c}"`).join(', ')}`;
       }
       const r = await asRole(user, (c) => c.query(`insert into public."${table}" (${colList}) select ${colList} from json_populate_recordset(null::public."${table}", $1::json) ${conflict} ${returning}`, values));
-      return returning ? send(res, 201, r.rows) : send(res, 201);
+      return returning ? sendRows(req, res, 201, r.rows) : send(res, 201);
     }
 
     if (req.method === 'PATCH') {
@@ -265,13 +270,13 @@ async function handleRest(req, res, url) {
       const r = await asRole(user, (c) =>
         c.query(`update public."${table}" t set ${cols.map((c) => `"${c}" = s."${c}"`).join(', ')} from json_populate_record(null::public."${table}", $1::json) s ${where.replace(/"(\w+)"/g, 't."$1"')} ${returning ? 'returning t.*' : ''}`, values),
       );
-      return returning ? send(res, 200, r.rows) : send(res, 204);
+      return returning ? sendRows(req, res, 200, r.rows) : send(res, 204);
     }
 
     if (req.method === 'DELETE') {
       const where = whereClause(table, params, values);
       const r = await asRole(user, (c) => c.query(`delete from public."${table}" ${where} ${returning}`, values));
-      return returning ? send(res, 200, r.rows) : send(res, 204);
+      return returning ? sendRows(req, res, 200, r.rows) : send(res, 204);
     }
     return send(res, 405, { message: 'method not allowed' });
   } catch (e) {

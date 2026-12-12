@@ -39,7 +39,12 @@ function LoginForm() {
       <form onSubmit={onSubmit} noValidate>
         {params.get('reset') === 'ok' && <p className="alert ok">Password updated. Sign in with your new password.</p>}
         {params.get('verified') === '1' && <p className="alert ok">Email confirmed. Sign in to continue.</p>}
-        {params.get('error') === 'link' && <p className="alert error">That link is invalid or has expired. Sign in, or request a new link.</p>}
+        {params.get('error') === 'link' && (
+          <p className="alert info">
+            We couldn&apos;t sign you in from that link in this browser. If it was your confirmation email, your address is probably confirmed already, so sign in
+            below. If sign-in says it isn&apos;t confirmed, request a new link.
+          </p>
+        )}
         {params.get('deleted') === '1' && (
           <p className="alert ok" role="status">
             Your StashIt account and its data have been deleted.

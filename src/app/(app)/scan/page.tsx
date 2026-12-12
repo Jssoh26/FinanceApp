@@ -5,11 +5,15 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useFinance } from '@/components/FinanceProvider';
 import { Alert, Field, PageHead, Progress, Segmented, Toggle, useToast } from '@/components/ui';
+import { Mascot, useMascotEnabled } from '@/components/brand';
 import { CategoryPicker, CurrencySelect, MoneyInput, defaultCategoryFor } from '@/components/inputs';
 import { Icon } from '@/components/Icon';
 import { useQueryFlag } from '@/components/useQueryFlag';
-import { recognizeImage } from '@/lib/ocr';
+import { readability, recognizeImage, type OcrResult } from '@/lib/ocr';
 import { parseReceiptText, type ParsedReceipt } from '@/lib/receipt';
+import { MERCHANT_SURE } from '@/lib/receiptMerchant';
+import { matchKnownName, merchantKey } from '@/lib/merchant';
+import { PAYMENT_METHODS, paymentMethodFromReceipt } from '@/lib/labels';
 import { captureFrame, loadImage, NO_ADJUSTMENTS, renderAdjusted, toJpeg, type Adjustments, type ImageSource } from '@/lib/image';
 import { categorise, type UserRule } from '@/lib/rules';
 import { resolveCategory } from '@/lib/review';
@@ -49,13 +53,13 @@ interface Draft {
   rounding: Cents | null;
 }
 
-const PAYMENT_METHODS = ['Card', 'Cash', 'PayNow', 'E-wallet', 'Bank transfer', 'Other'];
 let itemKey = 1;
 
 export default function ScanPage() {
   const { data, currency, today, fmt, reload } = useFinance();
   const router = useRouter();
   const toast = useToast();
+  const hazel = useMascotEnabled();
   const [tripParam] = useQueryFlag('trip');
   const [phase, setPhase] = useState<Phase>({ name: 'pick' });
   const [error, setError] = useState<string | null>(null);
@@ -69,12 +73,30 @@ export default function ScanPage() {
   const [keepImage, setKeepImage] = useState(data.profile.receipt_retention === 'keep');
   const [saving, setSaving] = useState(false);
   const [attachTo, setAttachTo] = useState<string>('');
+  const [confirmDifferent, setConfirmDifferent] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const userRules: UserRule[] = useMemo(() => {
     const names = new Map(data.categories.map((c) => [c.id, c.name]));
     return data.rules.map((r) => ({ pattern: r.pattern, kind: r.kind, category: r.category_id ? (names.get(r.category_id) ?? null) : null }));
   }, [data.categories, data.rules]);
+
+  // The user's own merchant names, newest first: receipts are matched to these so one shop keeps one
+  // name across statements, receipts and analytics.
+  const knownMerchants = useMemo(() => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const t of [...data.transactions].sort((a, b) => (a.txn_date < b.txn_date ? 1 : -1))) {
+      const name = t.merchant?.trim();
+      if (!name) continue;
+      const k = merchantKey(name);
+      if (!k || seen.has(k)) continue;
+      seen.add(k);
+      out.push(name);
+      if (out.length >= 400) break;
+    }
+    return out;
+  }, [data.transactions]);
 
   const writableHouseholds = data.households.filter((h) => data.members.some((m) => m.household_id === h.id && m.user_id === data.userId && (m.role === 'admin' || m.role === 'adult')));
   const trips = data.trips.filter((t) => t.status !== 'cancelled');
@@ -88,6 +110,7 @@ export default function ScanPage() {
     setRawText('');
     setError(null);
     setAttachTo('');
+    setConfirmDifferent(false);
     setAdj(NO_ADJUSTMENTS);
   }, []);
 
@@ -112,25 +135,62 @@ export default function ScanPage() {
     setError(null);
     setPhase({ name: 'reading', progress: 0, status: 'Preparing' });
     try {
-      const canvas = renderAdjusted(source, adj, 2000);
+      let used = adj;
+      let canvas = renderAdjusted(source, used, 'ocr');
+      let result: OcrResult = await recognizeImage(canvas, (f, s) => setPhase({ name: 'reading', progress: f * 0.9, status: s }));
+      // Hardly anything readable: the photo may be sideways or upside down. Try the likely turns once.
+      if (readability(result) < 6) {
+        // A wide picture is most likely turned a quarter; a tall one upside down. Try those first and
+        // stop as soon as one reads clearly.
+        const turns = (canvas.width > canvas.height ? [90, 270, 180] : [180, 90, 270]) as Adjustments['rotation'][];
+        for (const turn of turns) {
+          if (readability(result) >= 12) break;
+          setPhase({ name: 'reading', progress: 0.92, status: 'Trying another angle' });
+          const tryAdj: Adjustments = { ...adj, rotation: ((adj.rotation + turn) % 360) as Adjustments['rotation'] };
+          const c = renderAdjusted(source, tryAdj, 'ocr');
+          const r = await recognizeImage(c);
+          if (readability(r) > readability(result) * 1.5 + 2) {
+            result = r;
+            canvas = c;
+            used = tryAdj;
+          }
+        }
+        if (used !== adj) setAdj(used);
+      }
       setProcessed(canvas);
-      const result = await recognizeImage(canvas, (f, s) => setPhase({ name: 'reading', progress: f, status: s }));
-      const p = parseReceiptText(result.text, { currency, today });
+      const p = parseReceiptText(result.text, { currency, today, lines: result.lines, knownMerchants });
       setRawText(result.text);
       setOcrConfidence(result.confidence / 100);
       setParsed(p);
       setDraft(toDraft(p));
       setPhase({ name: 'review' });
-    } catch {
-      setError('Text recognition failed on this device. Try again, or enter the receipt by hand with Add transaction.');
+    } catch (e) {
+      setError(
+        e instanceof Error && e.message === 'ocr-timeout'
+          ? 'Reading the receipt took too long. Try cropping it closer, or enter it by hand with Add transaction.'
+          : 'Text recognition failed on this device. Try again, or enter the receipt by hand with Add transaction.',
+      );
       setPhase({ name: 'adjust' });
     }
   }
 
+  /** Category for a merchant: your own rule, then what you chose for this shop before, then keywords. */
+  function categoryFor(merchant: string): string | null {
+    if (!merchant) return defaultCategoryFor('expense', data.categories);
+    const rule = categorise({ type: '', description: merchant, direction: 'debit' }, userRules);
+    if (rule.reason?.startsWith('Your rule')) return resolveCategory(rule.category, data.categories) ?? defaultCategoryFor('expense', data.categories);
+    const key = merchantKey(merchant);
+    const previous = data.transactions
+      .filter((t) => t.kind === 'expense' && t.category_id && t.merchant && merchantKey(t.merchant) === key)
+      .sort((a, b) => (a.txn_date < b.txn_date ? 1 : -1))[0];
+    if (previous?.category_id && data.categories.some((c) => c.id === previous.category_id)) return previous.category_id;
+    return resolveCategory(rule.category, data.categories) ?? defaultCategoryFor('expense', data.categories);
+  }
+
   function toDraft(p: ParsedReceipt): Draft {
-    const merchant = p.merchant ?? '';
-    const rule = merchant ? categorise({ type: '', description: merchant, direction: 'debit' }, userRules) : null;
-    const categoryId = (rule && resolveCategory(rule.category, data.categories)) ?? defaultCategoryFor('expense', data.categories);
+    // Keep the user's own spelling for a shop they have recorded before.
+    const merchant = p.merchant ? (matchKnownName(p.merchant, knownMerchants) ?? p.merchant) : '';
+    const categoryId = categoryFor(merchant);
     const trip = tripParam && data.trips.some((t) => t.id === tripParam) ? tripParam : '';
     return {
       merchant,
@@ -139,7 +199,7 @@ export default function ScanPage() {
       currency: p.currency,
       kind: 'expense',
       categoryId,
-      paymentMethod: p.paymentMethod ?? '',
+      paymentMethod: paymentMethodFromReceipt(p.paymentMethod),
       note: '',
       tripId: trip,
       householdId: '',
@@ -161,16 +221,31 @@ export default function ScanPage() {
     const to = addDays(draft.date, 3);
     return data.transactions.filter((t) => t.amount === draft.total && t.currency === draft.currency && t.txn_date >= from && t.txn_date <= to && t.kind === 'expense').slice(0, 5);
   }, [draft?.total, draft?.date, draft?.currency, data.transactions]);
+  // The same receipt saved before: same shop, same day, same amount, and it came from a receipt.
+  const sameReceipt = useMemo(() => {
+    if (!draft?.merchant.trim()) return null;
+    const key = merchantKey(draft.merchant);
+    return duplicates.find((t) => t.source === 'receipt' && t.txn_date === draft.date && t.merchant && merchantKey(t.merchant) === key) ?? null;
+  }, [duplicates, draft?.merchant, draft?.date]);
 
   if (phase.name === 'camera') return <CameraView onCancel={() => setPhase({ name: 'pick' })} onCapture={(c) => (setSource(c), setAdj(NO_ADJUSTMENTS), setPhase({ name: 'adjust' }))} onFallback={() => (setPhase({ name: 'pick' }), fileRef.current?.click())} />;
 
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setDraft((d) => (d ? { ...d, [k]: v } : d));
+  // One-tap corrections when the shop name was hard to read.
+  const merchantChoices =
+    parsed && draft && (!parsed.merchant || parsed.merchantConfidence < MERCHANT_SURE)
+      ? [...new Set([parsed.merchant, ...parsed.merchantAlternatives].filter((m): m is string => !!m).map((m) => matchKnownName(m, knownMerchants) ?? m))].slice(0, 4)
+      : [];
+  function pickMerchant(m: string) {
+    setDraft((d) => (d ? { ...d, merchant: m, categoryId: categoryFor(m) } : d));
+  }
   const itemsTotal = draft ? draft.items.reduce((n, i) => n + (i.total ?? 0), 0) : 0;
   const extras = draft ? (draft.serviceCharge ?? 0) + (draft.taxInclusive ? 0 : (draft.tax ?? 0)) - (draft.discount ?? 0) + (draft.rounding ?? 0) : 0;
   const errors = draft ? validate(draft) : [];
+  const blockedAsDuplicate = !!sameReceipt && !attachTo && !confirmDifferent;
 
   async function save() {
-    if (!draft || errors.length) return;
+    if (!draft || errors.length || saving || blockedAsDuplicate) return;
     setSaving(true);
     setError(null);
     let imagePath: string | null = null;
@@ -179,7 +254,7 @@ export default function ScanPage() {
         const unenhanced = source ? renderAdjusted(source, { ...adj, enhance: false }, 2000) : processed;
         imagePath = await uploadReceiptImage(await toJpeg(unenhanced));
       }
-      const payload = buildPayload(draft, ocrConfidence, parsed, imagePath);
+      const payload = buildPayload(draft, ocrConfidence, parsed, imagePath, parsed?.paymentMethod ?? null);
       if (attachTo) await attachReceipt(attachTo, payload);
       else await saveReceipt(payload);
       await reload();
@@ -234,10 +309,13 @@ export default function ScanPage() {
       {phase.name === 'adjust' && source && <AdjustView source={source} adj={adj} onChange={setAdj} onRead={() => void read()} />}
 
       {phase.name === 'reading' && (
-        <div className="card stack" role="status" aria-live="polite">
-          <strong>Reading the receipt…</strong>
-          <Progress value={phase.progress} max={1} label="Text recognition progress" />
-          <span className="muted small">{phase.status ? phase.status[0].toUpperCase() + phase.status.slice(1) : 'Working'} · this happens on your device</span>
+        <div className="card row nowrap" style={{ gap: 14, alignItems: 'center' }}>
+          {hazel && <Mascot size={72} mood="thinking" busy />}
+          <div className="stack-sm grow" role="status" aria-live="polite" style={{ minWidth: 0 }}>
+            <strong>Reading the receipt…</strong>
+            <Progress value={phase.progress} max={1} label="Text recognition progress" />
+            <span className="muted small">{phase.status ? phase.status[0].toUpperCase() + phase.status.slice(1) : 'Working'} · this happens on your device</span>
+          </div>
         </div>
       )}
 
@@ -265,8 +343,27 @@ export default function ScanPage() {
                 Details
               </h2>
               <div className="grid grid-2">
-                <Field label="Shop or merchant" htmlFor="rc-merchant">
-                  <input id="rc-merchant" value={draft.merchant} maxLength={120} required onChange={(e) => set('merchant', e.target.value)} />
+                <Field
+                  label={
+                    <>
+                      Shop or merchant{' '}
+                      {parsed.merchant && parsed.merchantConfidence < MERCHANT_SURE && draft.merchant === parsed.merchant && <span className="badge warn">Check this</span>}
+                    </>
+                  }
+                  htmlFor="rc-merchant"
+                  hint={knownMerchants.includes(draft.merchant) ? 'Matches a shop you have saved before.' : undefined}
+                >
+                  <input id="rc-merchant" value={draft.merchant} maxLength={120} required placeholder="e.g. KOI Thé" onChange={(e) => set('merchant', e.target.value)} />
+                  {merchantChoices.length > 0 && (
+                    <div className="choices suggest-row" role="group" aria-label="Suggested shop names">
+                      <span className="small muted">Did you mean</span>
+                      {merchantChoices.map((m) => (
+                        <button key={m} type="button" className="choice small" aria-pressed={draft.merchant === m} onClick={() => pickMerchant(m)}>
+                          {m}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </Field>
                 <Field label="Date" htmlFor="rc-date">
                   <input id="rc-date" type="date" value={draft.date} max={today} required onChange={(e) => set('date', e.target.value)} />
@@ -283,14 +380,21 @@ export default function ScanPage() {
                 <Field label="Paid with" htmlFor="rc-pay">
                   <select id="rc-pay" value={draft.paymentMethod} onChange={(e) => set('paymentMethod', e.target.value)}>
                     <option value="">Not recorded</option>
-                    {[...new Set([...PAYMENT_METHODS, ...(draft.paymentMethod ? [draft.paymentMethod] : [])])].map((m) => (
-                      <option key={m} value={m}>
-                        {m}
+                    {PAYMENT_METHODS.map((m) => (
+                      <option key={m.value} value={m.value}>
+                        {m.label}
                       </option>
                     ))}
                   </select>
                 </Field>
               </div>
+              {(parsed.time || parsed.reference || parsed.paymentMethod) && (
+                <p className="small muted receipt-facts">
+                  {parsed.time && <span>Time on receipt {parsed.time}</span>}
+                  {parsed.reference && <span>Receipt no. {parsed.reference}</span>}
+                  {parsed.paymentMethod && <span>Paid by {parsed.paymentMethod}</span>}
+                </p>
+              )}
               <Segmented
                 label="Type"
                 value={draft.kind}
@@ -405,6 +509,14 @@ export default function ScanPage() {
                 <pre className="code-preview">{rawText}</pre>
               </details>
             </section>
+            {sameReceipt && !attachTo && (
+              <Alert kind="warn">
+                <strong>You may have saved this receipt already.</strong> “{sameReceipt.merchant}” on {sameReceipt.txn_date} for {fmt(sameReceipt.amount, sameReceipt.currency)} came from a receipt too.
+                <label className="checkbox" style={{ marginTop: 8 }}>
+                  <input type="checkbox" checked={confirmDifferent} onChange={(e) => setConfirmDifferent(e.target.checked)} /> It&apos;s a different purchase. Save it anyway.
+                </label>
+              </Alert>
+            )}
             {duplicates.length > 0 && (
               <section className="card stack-sm" aria-labelledby="rc-dupes">
                 <h2 id="rc-dupes" className="card-title">
@@ -443,7 +555,7 @@ export default function ScanPage() {
                   ))}
                 </ul>
               )}
-              <button type="submit" disabled={saving || errors.length > 0}>
+              <button type="submit" disabled={saving || errors.length > 0 || blockedAsDuplicate} aria-busy={saving || undefined}>
                 {saving ? 'Saving…' : attachTo ? 'Add receipt to transaction' : 'Save receipt'}
               </button>
               <Link href="/transactions" className="button ghost small">
@@ -461,7 +573,8 @@ function validate(d: Draft): string[] {
   const out: string[] = [];
   if (!d.merchant.trim()) out.push('Add the shop or merchant.');
   if (!d.date) out.push('Choose the date of purchase.');
-  if (d.total == null || d.total <= 0) out.push('Enter the total paid.');
+  if (d.total === 0) out.push('The total is 0.00, so there is nothing to save as spending. If you paid, enter the amount.');
+  else if (d.total == null || d.total < 0) out.push('Enter the total paid.');
   if (d.items.some((i) => !i.name.trim())) out.push('Every item needs a name (or remove the empty line).');
   if (d.items.some((i) => i.total == null)) out.push('Every item needs an amount.');
   if (d.items.length > 190) out.push('A receipt can have at most 190 item lines.');
@@ -469,7 +582,7 @@ function validate(d: Draft): string[] {
   return out;
 }
 
-function buildPayload(d: Draft, ocrConfidence: number | null, parsed: ParsedReceipt | null, imagePath: string | null): ReceiptPayload {
+function buildPayload(d: Draft, ocrConfidence: number | null, parsed: ParsedReceipt | null, imagePath: string | null, printedPayment: string | null): ReceiptPayload {
   const items: ReceiptPayload['items'] = d.items.map((i) => ({
     name: i.name.trim(),
     quantity: i.quantity > 0 ? i.quantity : 1,
@@ -492,6 +605,8 @@ function buildPayload(d: Draft, ocrConfidence: number | null, parsed: ParsedRece
     kind: d.kind,
     category_id: d.categoryId,
     payment_method: d.paymentMethod || null,
+    // The receipt row keeps what was printed ("NETS QR") when it agrees with the choice above.
+    receipt_payment: printedPayment && paymentMethodFromReceipt(printedPayment) === d.paymentMethod ? printedPayment.slice(0, 30) : null,
     note: d.note.trim() || null,
     trip_id: d.tripId || null,
     household_id: d.householdId || null,

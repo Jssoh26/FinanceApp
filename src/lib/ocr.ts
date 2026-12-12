@@ -15,10 +15,18 @@ export interface OcrWord {
   y1: number;
 }
 
+export interface OcrLineInfo {
+  text: string;
+  confidence: number; // 0..100
+  height: number; // pixels
+}
+
 export interface OcrResult {
   text: string;
   confidence: number; // 0..100, mean over words
   words: OcrWord[];
+  /** Lines in reading order, with how sure the engine was and how large they were printed. */
+  lines: OcrLineInfo[];
   width: number;
   height: number;
 }
@@ -50,16 +58,39 @@ async function getWorker(): Promise<TesseractWorker> {
   return workerPromise;
 }
 
-/** Recognise text in an image (canvas or file). */
+/** How readable an OCR result is: confident real-looking words and amounts, weighted by confidence. */
+export function readability(r: Pick<OcrResult, 'words'>): number {
+  // Only confident words of three or more letters and money amounts count. A sideways or upside-down
+  // photo comes back as confident-looking one- and two-letter fragments ("Oo", "XX", "wv"), which
+  // must not make the pass look readable.
+  return r.words.filter((w) => w.confidence >= 70 && (/[A-Za-z]{3}/.test(w.text) || /\d[.,]\d\d\b/.test(w.text))).reduce((s, w) => s + w.confidence / 100, 0);
+}
+
+const OCR_TIMEOUT_MS = 90_000;
+
+/** Recognise text in an image (canvas or file). Gives up after 90 s so a stuck worker can't hang the page. */
 export async function recognizeImage(source: HTMLCanvasElement | Blob, onProgress?: OcrProgress): Promise<OcrResult> {
   const worker = await getWorker();
   progressHandler = onProgress ?? null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const { data } = await worker.recognize(source, {}, { text: true, blocks: true });
+    const { data } = await Promise.race([
+      worker.recognize(source, {}, { text: true, blocks: true }),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          // A worker that timed out may still be busy; start a fresh one next time.
+          void terminateOcr();
+          reject(new Error('ocr-timeout'));
+        }, OCR_TIMEOUT_MS);
+      }),
+    ]);
     const words: OcrWord[] = [];
+    const lines: OcrLineInfo[] = [];
     for (const block of data.blocks ?? []) {
       for (const para of block.paragraphs) {
         for (const line of para.lines) {
+          const text = line.text.replace(/\s+/g, ' ').trim();
+          if (text) lines.push({ text, confidence: line.confidence, height: line.bbox.y1 - line.bbox.y0 });
           for (const w of line.words) {
             if (!w.text.trim()) continue;
             words.push({ text: w.text, confidence: w.confidence, ...w.bbox });
@@ -70,8 +101,9 @@ export async function recognizeImage(source: HTMLCanvasElement | Blob, onProgres
     const confidence = words.length ? words.reduce((s, w) => s + w.confidence, 0) / words.length : 0;
     const width = source instanceof HTMLCanvasElement ? source.width : Math.max(0, ...words.map((w) => w.x1));
     const height = source instanceof HTMLCanvasElement ? source.height : Math.max(0, ...words.map((w) => w.y1));
-    return { text: data.text ?? '', confidence, words, width, height };
+    return { text: data.text ?? '', confidence, words, lines, width, height };
   } finally {
+    if (timer) clearTimeout(timer);
     progressHandler = null;
   }
 }

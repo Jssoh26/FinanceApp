@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
 import { Icon } from './Icon';
-import { Mascot, type MascotMood } from './brand';
+import { Mascot, useMascotEnabled, type MascotMood } from './brand';
 
 // ---------------------------------------------------------------------------------------------
 // Layout helpers
@@ -68,15 +68,16 @@ export function EmptyState({
   mood?: MascotMood;
   mascot?: boolean;
 }) {
+  const hazel = useMascotEnabled() && mascot;
   return (
     <div className="empty">
-      {icon && !mascot ? (
+      {hazel ? (
+        <Mascot size={88} mood={mood} />
+      ) : icon ? (
         <span className="stat-icon" style={{ width: 52, height: 52, borderRadius: 16 }}>
           <Icon name={icon} size={26} />
         </span>
-      ) : (
-        <Mascot size={88} mood={mood} />
-      )}
+      ) : null}
       <h3>{title}</h3>
       {body && <p className="muted small">{body}</p>}
       {action && <div className="btn-row" style={{ justifyContent: 'center', marginTop: 8 }}>{action}</div>}
@@ -127,9 +128,27 @@ export function Ring({ pct, size = 72, stroke = 8, color = 'var(--primary-2)', l
   );
 }
 
-export function Segmented<T extends string>({ options, value, onChange, label, size }: { options: { value: T; label: string }[]; value: T; onChange: (v: T) => void; label: string; size?: 'sm' }) {
+export function Segmented<T extends string>({
+  options,
+  value,
+  onChange,
+  label,
+  size,
+  fill,
+  wrap,
+}: {
+  options: { value: T; label: string }[];
+  value: T;
+  onChange: (v: T) => void;
+  label: string;
+  size?: 'sm';
+  /** Stretch to the full width with equal segments (used where the control sits on its own line on phones). */
+  fill?: boolean;
+  /** Let long options flow onto a second row on narrow screens instead of scrolling out of view. */
+  wrap?: boolean;
+}) {
   return (
-    <div className="segmented" role="group" aria-label={label} style={size === 'sm' ? { padding: 3 } : undefined}>
+    <div className={`segmented${fill ? ' fill' : ''}${wrap ? ' wrap' : ''}`} role="group" aria-label={label} style={size === 'sm' ? { padding: 3 } : undefined}>
       {options.map((o) => (
         <button key={o.value} type="button" aria-pressed={o.value === value} onClick={() => onChange(o.value)}>
           {o.label}
@@ -346,7 +365,9 @@ export function useToast() {
 // ---------------------------------------------------------------------------------------------
 const CONFETTI_COLORS = ['#12A47A', '#F4A940', '#6B4FC4', '#1F6FB2', '#EE8DB8', '#3CC99A'];
 
-export function Confetti({ fire }: { fire: number }) {
+/** A short burst of confetti. `cheer` adds Hazel celebrating with that line (when she's switched on). */
+export function Confetti({ fire, cheer }: { fire: number; cheer?: string }) {
+  const hazel = useMascotEnabled();
   const [pieces, setPieces] = useState<{ id: number; left: number; color: string; dx: number; rot: number; delay: number }[]>([]);
   useEffect(() => {
     if (!fire) return;
@@ -372,6 +393,12 @@ export function Confetti({ fire }: { fire: number }) {
           style={{ left: `${p.left}%`, background: p.color, animationDelay: `${p.delay}s`, ['--dx' as string]: `${p.dx}px`, ['--rot' as string]: `${p.rot}deg` }}
         />
       ))}
+      {cheer && hazel && (
+        <div className="confetti-cheer">
+          <Mascot size={72} mood="cheer" />
+          <span className="bubble small">{cheer}</span>
+        </div>
+      )}
     </div>
   );
 }

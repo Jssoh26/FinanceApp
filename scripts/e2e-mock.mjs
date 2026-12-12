@@ -202,6 +202,79 @@ try {
   await toast(pageA, 'Added S$250.00 to Emergency fund');
   check('contribution recorded', true);
 
+  // ------------------------------------------------------------------ receipt scan
+  step('Receipt scan: read on the device, review, save, duplicate guard');
+  {
+    // A synthetic receipt drawn in the browser, photographed sideways. The shop name appears only
+    // in the header; the address, phone, GST number, receipt number and NETS line must not
+    // become the merchant, and the total must be TOTAL, not the subtotal or GST.
+    const [yy, mm, dd] = sgToday.split('-');
+    await pageA.goto(`${BASE}/scan`);
+    const png = await pageA.evaluate((date) => {
+      const lines = [
+        ['TOAST BOX', 30, 'center'], ['Toast Box Pte Ltd', 20, 'center'], ['Blk 3 Temasek Blvd #01-123', 20, 'center'], ['Tel: 6333 1234', 20, 'center'],
+        ['GST Reg No: 201234567K', 20, 'center'], [`Date: ${date}  Time: 12:31`, 20, 'left'], ['Receipt No: 004512', 20, 'left'],
+        ['1 Kaya Toast Set|5.40', 20, 'row'], ['1 Teh C|1.80', 20, 'row'], ['2 Peanut Butter Toast|5.00', 20, 'row'],
+        ['Subtotal|12.20', 20, 'row'], ['GST 9% (incl)|1.01', 20, 'row'], ['TOTAL|12.20', 24, 'row'], ['NETS|12.20', 20, 'row'], ['Thank you! Please come again', 20, 'center'],
+      ];
+      const c = document.createElement('canvas');
+      c.width = 560;
+      c.height = 40 + lines.length * 38;
+      const g = c.getContext('2d');
+      g.fillStyle = '#fff';
+      g.fillRect(0, 0, c.width, c.height);
+      g.fillStyle = '#111';
+      let y = 44;
+      for (const [t, size, align] of lines) {
+        g.font = `${size >= 24 ? 'bold ' : ''}${size}px monospace`;
+        if (align === 'row') {
+          const [a, b] = t.split('|');
+          g.textAlign = 'left';
+          g.fillText(a, 30, y);
+          g.textAlign = 'right';
+          g.fillText(b, 530, y);
+        } else {
+          g.textAlign = align;
+          g.fillText(t, align === 'center' ? 280 : 30, y);
+        }
+        y += 38;
+      }
+      const o = document.createElement('canvas');
+      o.width = c.height;
+      o.height = c.width;
+      const h = o.getContext('2d');
+      h.translate(o.width / 2, o.height / 2);
+      h.rotate(Math.PI / 2);
+      h.drawImage(c, -c.width / 2, -c.height / 2);
+      return o.toDataURL('image/png').split(',')[1];
+    }, `${dd}/${mm}/${yy}`);
+    const receiptFile = { name: 'receipt.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') };
+    const scan = async () => {
+      await pageA.goto(`${BASE}/scan`);
+      await pageA.setInputFiles('input[type=file]', receiptFile);
+      await pageA.click('button:has-text("Read receipt")');
+      await pageA.waitForSelector('#rc-merchant', { timeout: 120000 });
+    };
+    await scan();
+    check('merchant comes from the receipt header', (await pageA.inputValue('#rc-merchant')) === 'Toast Box', await pageA.inputValue('#rc-merchant'));
+    check('total is the printed TOTAL', /^12\.20?$/.test(await pageA.inputValue('#rc-total')), await pageA.inputValue('#rc-total'));
+    check('NETS is recorded as a debit card payment', (await pageA.inputValue('#rc-pay')) === 'debit_card', await pageA.inputValue('#rc-pay'));
+    check('receipt date is read', (await pageA.inputValue('#rc-date')) === sgToday, await pageA.inputValue('#rc-date'));
+    await pageA.click('button[type=submit]:has-text("Save receipt")');
+    await toast(pageA, 'Receipt saved.');
+    check('receipt saved as a transaction', true);
+    await scan();
+    const save = pageA.locator('button[type=submit]:has-text("Save receipt")');
+    check('the same receipt again is flagged and cannot be saved by accident', (await pageA.locator('text=You may have saved this receipt already.').count()) === 1 && (await save.isDisabled()));
+    if (DB) {
+      const admin = new pg.Client({ connectionString: DB });
+      await admin.connect();
+      const rows = (await admin.query("select t.payment_method, r.payment_method as printed from public.transactions t join public.receipts r on r.transaction_id = t.id join auth.users u on u.id = t.user_id where u.email = $1 and t.merchant = 'Toast Box'", [A.email])).rows;
+      check('one receipt row, payment saved as a valid code with the printed method kept', rows.length === 1 && rows[0].payment_method === 'debit_card' && rows[0].printed === 'NETS', JSON.stringify(rows));
+      await admin.end();
+    }
+  }
+
   // ------------------------------------------------------------------ partner joins by invitation
   step('Partner (B) signs up from the invitation and accepts');
   pageB = await newPage({ width: 390, height: 844 });

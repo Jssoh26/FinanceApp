@@ -77,3 +77,32 @@ export const SPLIT_LABELS: Record<SplitMethod, string> = {
   custom: 'Custom amounts',
   income_ratio: 'By income ratio',
 };
+
+/** "Paid with" options. The values are what the database stores (transactions.payment_method). */
+export const PAYMENT_METHODS: { value: string; label: string }[] = [
+  { value: 'debit_card', label: 'Debit card' },
+  { value: 'credit_card', label: 'Credit card' },
+  { value: 'paynow', label: 'PayNow' },
+  { value: 'ewallet', label: 'E-wallet' },
+  { value: 'cash', label: 'Cash' },
+  { value: 'bank_transfer', label: 'Bank transfer' },
+  { value: 'giro', label: 'GIRO' },
+  { value: 'cheque', label: 'Cheque' },
+  { value: 'other', label: 'Other' },
+];
+export const paymentMethodLabel = (v: string | null | undefined) => PAYMENT_METHODS.find((m) => m.value === v)?.label ?? null;
+
+/**
+ * Best "Paid with" value for a payment printed on a receipt ("NETS QR", "Visa", "GrabPay").
+ * Card networks can't tell debit from credit, so they map to credit card; the user can change it.
+ */
+export function paymentMethodFromReceipt(printed: string | null): string {
+  if (!printed) return '';
+  const p = printed.toLowerCase();
+  if (/paynow/.test(p)) return 'paynow';
+  if (/nets/.test(p)) return 'debit_card';
+  if (/cash/.test(p)) return 'cash';
+  if (/grab|shopee|apple|google|samsung|alipay|wechat|paylah|favepay|ez-link|e-wallet/.test(p)) return 'ewallet';
+  if (/visa|master|amex|american express|union|card|contactless/.test(p)) return 'credit_card';
+  return 'other';
+}

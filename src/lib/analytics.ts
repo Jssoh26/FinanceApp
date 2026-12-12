@@ -10,6 +10,7 @@
 import { addDays, daysBetween, eachDay, inRange, isWeekend, monthOf, monthStart, monthEnd, addMonths, weekStart, weekday, type DateRange } from './dates';
 import { categorySpendForMonth, type FinanceData, UNCATEGORISED_ID } from './summary';
 import { formatMoney, type Cents } from './money';
+import { merchantKey } from './merchant';
 import type { Category, TxnKind } from './types';
 
 export interface LedgerRow {
@@ -144,6 +145,7 @@ export function periodStats(rows: LedgerRow[], range: DateRange, today: string, 
   const byDay = new Map<string, Cents>();
   const cat = new Map<string, NamedAmount>();
   const merch = new Map<string, NamedAmount>();
+  const labelCounts = new Map<string, Map<string, number>>();
   for (const r of inR) {
     const v = spendValue(r);
     spend += v;
@@ -161,11 +163,15 @@ export function periodStats(rows: LedgerRow[], range: DateRange, today: string, 
     c.count += 1;
     cat.set(ck, c);
     if (!r.monthLevel) {
-      const mk = r.merchant.toUpperCase();
+      // One shop, one row: "KOI Thé" (receipt) and "KOI THE - WESTGATE" (statement) share a key.
+      const mk = merchantKey(r.merchant) || r.merchant.toUpperCase();
       const m = merch.get(mk) ?? { key: mk, label: r.merchant, amount: 0, count: 0 };
       m.amount += v;
       if (r.kind === 'expense') m.count += 1;
       merch.set(mk, m);
+      const names = labelCounts.get(mk) ?? new Map<string, number>();
+      names.set(r.merchant, (names.get(r.merchant) ?? 0) + 1);
+      labelCounts.set(mk, names);
     }
   }
   const days = eachDay(effective);
@@ -181,6 +187,11 @@ export function periodStats(rows: LedgerRow[], range: DateRange, today: string, 
   }
   if (highestDay && highestDay.amount <= 0) highestDay = null;
   const byCategory = [...cat.values()].filter((c) => c.amount !== 0).sort((a, b) => b.amount - a.amount);
+  // Show each shop under the name used most often for it.
+  for (const [k, m] of merch) {
+    const names = labelCounts.get(k);
+    if (names) m.label = [...names.entries()].sort((a, b) => b[1] - a[1])[0][0];
+  }
   const merchants = [...merch.values()].filter((m) => m.amount > 0);
   return {
     range,

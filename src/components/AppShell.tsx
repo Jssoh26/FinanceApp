@@ -5,7 +5,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { afterSignOutPath, signOutTo, supabaseBrowser } from '@/lib/supabase/client';
 import { Icon } from './Icon';
-import { Logo } from './brand';
+import { Logo, MascotPreference } from './brand';
 import { Sheet } from './ui';
 import { useFinance } from './FinanceProvider';
 import { useNotifications } from './hooks';
@@ -180,7 +180,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </Link>
         </header>
         <main id="main" className="container" tabIndex={-1}>
-          {children}
+          <MascotPreference enabled={data.profile.mascot_enabled}>{children}</MascotPreference>
         </main>
       </div>
 

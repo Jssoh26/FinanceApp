@@ -6,6 +6,7 @@ import { Alert, EmptyState, PageHead, Segmented, StatCard } from '@/components/u
 import { Icon } from '@/components/Icon';
 import { PairBars, RankedBars, TrendBars } from '@/components/charts';
 import { rollUp, topLevel, useInsights } from '@/components/hooks';
+import { Mascot, useMascotEnabled } from '@/components/brand';
 import { addDays, addMonths, monthLabel, monthOf, periodFor, weekStart, type PeriodKind } from '@/lib/dates';
 import { categoryChanges, correlations, firstDate, merchantLabel, monthlySeries, periodStats, spendValue, topBuckets, weekdayProfile } from '@/lib/analytics';
 import { UNCATEGORISED_ID } from '@/lib/summary';
@@ -49,6 +50,7 @@ export default function AnalyticsPage() {
   const [catPick, setCatPick] = useState<string>('');
   const [loadingAll, setLoadingAll] = useState(false);
   const insights = useInsights();
+  const hazel = useMascotEnabled();
 
   const rows = useMemo(() => rollUp(scope === 'joint' ? [...f.ledger, ...f.sharedLedger] : f.ledger, topOf), [scope, f.ledger, f.sharedLedger, topOf]);
   const cats = useMemo(() => topLevel([...f.finance.categories, ...data.sharedCategories]), [f.finance.categories, data.sharedCategories]);
@@ -73,6 +75,7 @@ export default function AnalyticsPage() {
         <PageHead title="Analytics" />
         <div className="card">
           <EmptyState
+            mood="thinking"
             title="Nothing to analyse yet"
             body="Import a statement, scan a receipt or add transactions — trends, patterns and comparisons appear here as soon as there's data."
             action={
@@ -365,7 +368,10 @@ export default function AnalyticsPage() {
         </section>
         <section className="card">
           <div className="card-head">
-            <h2>Insights</h2>
+            <h2 className="row nowrap" style={{ gap: 8 }}>
+              {hazel && <Mascot size={40} mood={insights.length ? 'thinking' : 'calm'} />}
+              Insights
+            </h2>
             <a className="small" href="/assistant">
               Ask Hazel
             </a>

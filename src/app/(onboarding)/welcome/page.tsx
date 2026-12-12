@@ -134,7 +134,7 @@ export default function WelcomePage() {
 
   return (
     <div className="onboard">
-      <Confetti fire={party} />
+      <Confetti fire={party} cheer={mascot ? "You're all set!" : undefined} />
       <div className="row between" style={{ marginBottom: 8 }}>
         <Logo size={32} />
         <button className="ghost small" onClick={skipAll} disabled={busy}>
@@ -391,11 +391,11 @@ export default function WelcomePage() {
         )}
 
         {s.key === 'lifestyle' && (
-          <div className="stack-sm">
+          <ul className="level-list" aria-label="How much you spend on each">
             {LIFESTYLE_ITEMS.map((it) => (
-              <div key={it.key} className="row between" style={{ padding: '6px 0', borderBottom: '1px solid var(--border)' }}>
-                <span className="row nowrap" style={{ fontWeight: 600 }}>
-                  <span className="stat-icon" style={{ width: 32, height: 32 }}>
+              <li key={it.key} className="level-row">
+                <span className="level-label">
+                  <span className="stat-icon" aria-hidden="true">
                     <Icon name={it.icon} size={16} />
                   </span>
                   {it.label}
@@ -403,18 +403,19 @@ export default function WelcomePage() {
                 <Segmented<Level | 'skip'>
                   label={`${it.label} spending level`}
                   size="sm"
+                  fill
                   value={q.lifestyle?.[it.key] ?? 'skip'}
                   onChange={(v) => setQ((x) => ({ ...x, lifestyle: { ...(x.lifestyle ?? {}), [it.key]: v === 'skip' ? undefined : v } }))}
                   options={[
-                    { value: 'skip', label: '—' },
+                    { value: 'skip', label: 'Not sure' },
                     { value: 'low', label: 'Low' },
                     { value: 'medium', label: 'Medium' },
                     { value: 'high', label: 'High' },
                   ]}
                 />
-              </div>
+              </li>
             ))}
-          </div>
+          </ul>
         )}
 
         {s.key === 'goals' && (
@@ -486,6 +487,7 @@ export default function WelcomePage() {
               <div className="field">
                 <span style={{ display: 'block', fontWeight: 600, fontSize: '0.9rem', marginBottom: 6 }}>Theme</span>
                 <Segmented
+                  wrap
                   label="Theme"
                   value={theme}
                   onChange={(t) => {
@@ -529,21 +531,24 @@ export default function WelcomePage() {
       )}
 
       <div className="onboard-foot">
-        <button className="secondary" onClick={() => (step === 0 ? undefined : setStep(step - 1))} disabled={busy || step === 0}>
-          <Icon name="arrow-left" size={18} /> Back
+        <button className="secondary foot-back" onClick={() => (step === 0 ? undefined : setStep(step - 1))} disabled={busy || step === 0}>
+          <Icon name="arrow-left" size={18} /> <span className="foot-label">Back</span>
         </button>
-        <div className="btn-row">
+        <div className="foot-actions">
           {s.key !== 'profile' && s.key !== 'plan' && (
             <button className="ghost" onClick={() => save(step + 1)} disabled={busy}>
-              Skip this step
+              <span className="foot-long">Skip this step</span>
+              <span className="foot-short" aria-hidden="true">
+                Skip
+              </span>
             </button>
           )}
           {inviteLink && s.key === 'household' ? (
-            <button onClick={() => save(step + 1)} disabled={busy}>
+            <button className="foot-next" onClick={() => save(step + 1)} disabled={busy}>
               Continue <Icon name="arrow-right" size={18} />
             </button>
           ) : (
-            <button onClick={next} disabled={busy}>
+            <button className="foot-next" onClick={next} disabled={busy} aria-busy={busy || undefined}>
               {busy ? 'Saving…' : s.key === 'plan' ? 'Finish' : 'Continue'} {!busy && <Icon name={s.key === 'plan' ? 'check' : 'arrow-right'} size={18} />}
             </button>
           )}

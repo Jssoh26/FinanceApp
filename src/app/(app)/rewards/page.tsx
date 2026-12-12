@@ -21,6 +21,7 @@ export default function RewardsPage() {
   const game = useGame();
   const toast = useToast();
   const [confetti, setConfetti] = useState(0);
+  const [cheer, setCheer] = useState('');
   const recorded = useRef(false);
 
   // Record first-unlock dates for newly earned achievements (keeps a history; XP itself is derived).
@@ -33,6 +34,7 @@ export default function RewardsPage() {
     Promise.all(fresh.map((a) => upsertRow('achievement_unlocks', { key: a.key }, 'user_id,key')))
       .then(() => {
         toast(fresh.length === 1 ? `Badge unlocked: ${fresh[0].title}` : `${fresh.length} badges unlocked!`, 'ok');
+        setCheer(fresh.length === 1 ? 'New badge!' : 'New badges!');
         setConfetti((n) => n + 1);
         return f.reload();
       })
@@ -45,7 +47,7 @@ export default function RewardsPage() {
 
   return (
     <>
-      <Confetti fire={confetti} />
+      <Confetti fire={confetti} cheer={cheer} />
       <PageHead title="Rewards" subtitle="Points for building good habits: tracking, reviewing and saving. Spending never earns points." />
 
       <section className="card level-card" aria-label="Your level">
@@ -78,7 +80,12 @@ export default function RewardsPage() {
       <div className="main-aside" style={{ marginTop: 16 }}>
         <div className="stack">
           <WeeklyReviewCard />
-          <Challenges onComplete={() => setConfetti((n) => n + 1)} />
+          <Challenges
+            onComplete={() => {
+              setCheer('Challenge complete!');
+              setConfetti((n) => n + 1);
+            }}
+          />
         </div>
         <aside className="stack">
           <section className="card stack-sm" aria-labelledby="xp-how">

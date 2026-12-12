@@ -1,0 +1,337 @@
+{
+ "note": "Line-level OCR output (text, confidence 0-100, line height px) of one real KOI Thé receipt photo, read with this app's own Tesseract model at two resolutions. Text only; the photo is not stored. Details that could identify the customer or outlet (address, phone, bill and terminal numbers, the promotion name) were replaced with made-up values of the same shape.",
+ "large": [
+  [
+   "-.",
+   22,
+   19
+  ],
+  [
+   "{ ig .",
+   46,
+   118
+  ],
+  [
+   "% -",
+   18,
+   34
+  ],
+  [
+   "Th",
+   12,
+   77
+  ],
+  [
+   "fi€ 9",
+   0,
+   20
+  ],
+  [
+   "Koi The",
+   89,
+   66
+  ],
+  [
+   "Td unvale Rd",
+   45,
+   49
+  ],
+  [
+   "#B81-K07 Sunva",
+   27,
+   36
+  ],
+  [
+   "19apore f",
+   40,
+   32
+  ],
+  [
+   ": lel: 6000",
+   47,
+   39
+  ],
+  [
+   "i — : Mr £-1£4-4U40 PM",
+   42,
+   52
+  ],
+  [
+   "LN 4) SLT Aa Ade 4",
+   51,
+   40
+  ],
+  [
+   "CASHI EF : kiosk-on]",
+   7,
+   52
+  ],
+  [
+   "ERMIN: + SGCO48A",
+   72,
+   53
+  ],
+  [
+   "BILL | 517",
+   92,
+   34
+  ],
+  [
+   ". % min",
+   0,
+   43
+  ],
+  [
+   "M-Golden Bubble $6.30 ha",
+   57,
+   64
+  ],
+  [
+   "Sugar Mian Cha Milk",
+   96,
+   43
+  ],
+  [
+   "70% @ $0.00",
+   89,
+   33
+  ],
+  [
+   "| Less Ice @ $0.00",
+   90,
+   43
+  ],
+  [
+   "{ Golden Bubble € $0.00",
+   68,
+   44
+  ],
+  [
+   "#xMember Treat - 1 Fre 6.30",
+   64,
+   41
+  ],
+  [
+   "ota 0 Tota PD:",
+   46,
+   44
+  ],
+  [
+   "9% GST (Inclusive) 0.00",
+   95,
+   48
+  ],
+  [
+   "TOTAL 0.00",
+   94,
+   45
+  ],
+  [
+   "NETS QR (Online):",
+   80,
+   29
+  ],
+  [
+   "da oi a = A",
+   39,
+   44
+  ],
+  [
+   "TICKET : ¥-100",
+   83,
+   77
+  ],
+  [
+   "Drink. tarn & Redeem",
+   62,
+   34
+  ],
+  [
+   "Find out WOrE at Wi. Kkolthesss:",
+   46,
+   43
+  ],
+  [
+   "N A = =",
+   34,
+   59
+  ],
+  [
+   "yy bE",
+   19,
+   66
+  ],
+  [
+   "[=1%°F",
+   39,
+   54
+  ]
+ ],
+ "small": [
+  [
+   "~",
+   51,
+   9
+  ],
+  [
+   "| ag",
+   61,
+   59
+  ],
+  [
+   "/",
+   0,
+   58
+  ],
+  [
+   "» ’",
+   6,
+   47
+  ],
+  [
+   "NJ",
+   30,
+   17
+  ],
+  [
+   "LK The",
+   41,
+   38
+  ],
+  [
+   "y Tl",
+   74,
+   10
+  ],
+  [
+   "foi The",
+   82,
+   33
+  ],
+  [
+   "¥ sata",
+   0,
+   24
+  ],
+  [
+   "B ? Sunvae",
+   24,
+   18
+  ],
+  [
+   "1gapore f",
+   66,
+   15
+  ],
+  [
+   "a el: 6000",
+   81,
+   20
+  ],
+  [
+   "3 RINTED {che 200 Eu",
+   54,
+   31
+  ],
+  [
+   "LASHLEF : kiosk-on!",
+   36,
+   25
+  ],
+  [
+   "ERM SGCO48A",
+   70,
+   18
+  ],
+  [
+   "517",
+   90,
+   18
+  ],
+  [
+   "M-Galden Bubble fo",
+   56,
+   31
+  ],
+  [
+   "Sugar Mian Cha Milk —",
+   82,
+   28
+  ],
+  [
+   "% & $0.00",
+   65,
+   16
+  ],
+  [
+   "ess Ice @ $0.00",
+   94,
+   16
+  ],
+  [
+   "Golden Bubble € $0.",
+   68,
+   17
+  ],
+  [
+   "wMember Treat - 1 Fre 6.30",
+   60,
+   19
+  ],
+  [
+   "Tots tal Cup : YOON",
+   62,
+   35
+  ],
+  [
+   "9% GST (Inclusive) 0.00",
+   93,
+   23
+  ],
+  [
+   "TOTAL 0.00",
+   95,
+   22
+  ],
+  [
+   "NETS OR (Online",
+   86,
+   17
+  ],
+  [
+   "Try ET",
+   23,
+   9
+  ],
+  [
+   "TICKET : M-100",
+   77,
+   39
+  ],
+  [
+   "Drink. Earn & Redeem",
+   54,
+   17
+  ],
+  [
+   "Find out 8orS at Koi theysd-",
+   27,
+   40
+  ],
+  [
+   "\\ ELE",
+   0,
+   29
+  ],
+  [
+   "Lh bE",
+   29,
+   33
+  ],
+  [
+   "[=1%°F",
+   2,
+   27
+  ]
+ ]
+}

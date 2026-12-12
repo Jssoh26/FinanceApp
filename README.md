@@ -388,11 +388,17 @@ It uses only the publishable key:
 - Earlier: the exported monthly workbook opened in LibreOffice and its formulas recalculated to the
   cached values.
 
+**Verified on the real Supabase project (12 December 2026)**
+
+- All ten migrations applied.
+- `npm run check:live`: 30 passed, 0 failed, run by the owner with two confirmed test accounts.
+- The owner signed up locally, confirmed the email through Supabase's built-in sender (same browser)
+  and used the app.
+
 **Needs checking with real services**
 
-- **Supabase setup:** running the migrations on a real project and `npm run check:live` there.
-- **Auth:** real Supabase emails (confirmation, password reset, email change) arriving through your SMTP
-  and landing on `/auth/confirm`, and Google sign-in.
+- **Auth:** emails through your own SMTP (confirmation, password reset, email change) landing on
+  `/auth/confirm`, the `token_hash` templates for links opened on another device, and Google sign-in.
 - **Storage:** upload, signed URLs and deletion of kept receipt photos.
 - **Phones:** the receipt camera on real phones (iOS Safari and Android Chrome), and OCR accuracy on
   real receipts and scanned statements.

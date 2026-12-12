@@ -94,11 +94,16 @@ served from your own site; nothing is loaded from a CDN).
    - Keep **Confirm email** on (Authentication → Sign In / Providers → Email). The app also blocks
      unverified accounts in its middleware.
    - For real use, add your own SMTP server under Authentication → Emails. Supabase's built-in sender
-     allows only a few emails per hour.
-   - Optional, recommended: make confirmation links work on any device. The default link uses a
-     one-time code tied to the browser that signed up. To change it, edit **Authentication → Email
-     Templates → Confirm signup** so the link is
-     `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email&next=/welcome`.
+     allows only a few emails per hour and may not deliver to addresses outside your Supabase team,
+     such as a partner's.
+   - Optional, recommended (needs custom SMTP, because Supabase locks the templates without it): make
+     confirmation links work on any device. The default link uses a one-time code tied to the browser
+     that signed up. Opened elsewhere, it still confirms the address, and the login page tells the
+     person to sign in. To change it, edit **Authentication → Email Templates**:
+     - **Confirm signup:** `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email&next=/welcome`
+     - **Reset password:** `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=recovery`
+     - **Change email address:** `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email_change`
+
      `/auth/confirm` handles both kinds of link.
 4. **Google sign-in** (optional):
    - Create an OAuth client in Google Cloud. Set its authorised redirect URI to

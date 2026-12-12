@@ -8,7 +8,7 @@
  * converts in both directions for every table.
  */
 import { supabaseBrowser } from './supabase/client';
-import { toCents, toCentsOrNull, fromCents, type Cents } from './money';
+import { toCentsOrNull, fromCents, type Cents } from './money';
 import { addMonths, monthOf, monthStart, todayIn } from './dates';
 import type {
   Account,

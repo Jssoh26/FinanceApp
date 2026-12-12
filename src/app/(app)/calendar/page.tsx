@@ -142,9 +142,9 @@ export default function CalendarPage() {
               <Icon name="chevron-right" size={18} />
             </button>
           </div>
-          <div className="cal-grid" role="grid" aria-label={`${monthLabel(month)} calendar`}>
+          <div className="cal-grid" role="group" aria-label={`${monthLabel(month)} calendar`}>
             {DOW.map((d) => (
-              <div key={d} className="cal-dow" role="columnheader">
+              <div key={d} className="cal-dow" aria-hidden="true">
                 {d}
               </div>
             ))}
@@ -156,7 +156,7 @@ export default function CalendarPage() {
               return (
                 <button
                   key={d}
-                  role="gridcell"
+                  type="button"
                   className={`cal-day${monthOf(d) !== month ? ' out' : ''}${d === today ? ' today' : ''}`}
                   aria-pressed={d === selected}
                   aria-label={parts}

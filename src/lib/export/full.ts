@@ -18,7 +18,12 @@ const SKIP = new Set(['user_id']);
 export function columnsOf(rows: Row[]): string[] {
   const cols: string[] = [];
   const seen = new Set<string>();
-  for (const r of rows) for (const k of Object.keys(r)) if (!seen.has(k) && !SKIP.has(k)) (seen.add(k), cols.push(k));
+  for (const r of rows)
+    for (const k of Object.keys(r)) {
+      if (seen.has(k) || SKIP.has(k)) continue;
+      seen.add(k);
+      cols.push(k);
+    }
   return cols;
 }
 

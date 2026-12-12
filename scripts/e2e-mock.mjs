@@ -69,13 +69,6 @@ async function signUp(page, u, next) {
   await page.waitForSelector('h1:has-text("Check your email")');
 }
 
-async function signIn(page, u, landing = '**/home') {
-  await page.goto(`${BASE}/login`);
-  await page.fill('#email', u.email);
-  await page.fill('#password', u.password);
-  await page.click('form button[type=submit]');
-  await page.waitForURL(landing);
-}
 
 async function signOut(page) {
   await page.goto(`${BASE}/profile`);

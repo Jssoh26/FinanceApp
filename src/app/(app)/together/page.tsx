@@ -228,7 +228,7 @@ function Overview({ household, onAdd }: { household: Household; onAdd: () => voi
   const expenses = data.sharedExpenses.filter((e) => e.household_id === household.id);
   const thisMonth = expenses.filter((e) => monthOf(e.expense_date) === month);
   const pending = data.settlements.filter((s) => s.household_id === household.id && s.status === 'pending');
-  const memberIds = new Set(data.members.filter((m) => m.household_id === household.id).map((m) => m.user_id));
+  const memberIds = useMemo(() => new Set(data.members.filter((m) => m.household_id === household.id).map((m) => m.user_id)), [data.members, household.id]);
   const sharedByMember = useMemo(() => {
     const m = new Map<string, Cents>();
     for (const r of sharedLedger) if (memberIds.has(r.ownerId) && monthOf(r.date) === month) m.set(r.ownerId, (m.get(r.ownerId) ?? 0) + spendValue(r));

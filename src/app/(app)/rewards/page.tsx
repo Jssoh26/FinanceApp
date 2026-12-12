@@ -17,7 +17,7 @@ import type { Challenge, WeeklyReview } from '@/lib/types';
 
 export default function RewardsPage() {
   const f = useFinance();
-  const { data, today } = f;
+  const { data } = f;
   const game = useGame();
   const toast = useToast();
   const [confetti, setConfetti] = useState(0);

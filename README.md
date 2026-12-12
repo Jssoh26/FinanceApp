@@ -1,21 +1,59 @@
-# Personal Budget (SGD)
+# StashIt
 
-A responsive personal budgeting web app: sign in → set your budget → import an OCBC FRANK PDF
-statement (or type monthly totals) → review and save → see the dashboard → download an Excel workbook.
+**Grow your money, grow your future.**
 
-- **Stack:** Next.js 15 (App Router, TypeScript) · Supabase Auth + Postgres (Free plan) · PDF.js
-  (in-browser text extraction) · Recharts · ExcelJS (real `.xlsx`)
-- **Currency / time:** SGD, all dates on the Asia/Singapore calendar
-- **No paid AI and no Google APIs.** Categorisation uses deterministic merchant rules.
+StashIt is a private money app for one person, a couple or a family. You can:
+
+- track spending, income and savings;
+- import bank statements and scan receipts;
+- budget by month, week or day;
+- save towards goals with rewards;
+- plan trips, bills and debts;
+- split shared costs with the people you choose.
+
+It works on a phone (installable), a tablet and a desktop.
+
+- **Stack:** Next.js 15 (App Router, TypeScript), Supabase (Auth, Postgres with Row Level Security,
+  private Storage), PDF.js, Tesseract.js, Recharts and ExcelJS.
+- **Privacy first:**
+  - Statements and receipts are read in the browser.
+  - Only rows you confirm are saved.
+  - Partners see nothing personal unless you choose to share it.
+- **No figures are invented.** Every number comes from your data or your own answers, and estimates are labelled.
+
+Design rules and components are in [`docs/DESIGN_SYSTEM.md`](docs/DESIGN_SYSTEM.md). The feature plan
+and its status are in [`docs/STASHIT_PLAN.md`](docs/STASHIT_PLAN.md).
 
 ---
 
-## 1. Setup
+## 1. Features
+
+| Area | What you can do |
+| --- | --- |
+| **Account** | Sign up with email and a strong password (live rules, strength meter, show/hide, optional breached-password check). Email must be verified before any financial page opens. Optional Google sign-in. Password reset, change email, sign out of other devices or everywhere |
+| **Onboarding** | Profile (name, country, phone, main currency, time zone, date format, month start), household type and partner invitation, optional lifestyle questionnaire, starter plan built only from your answers, theme and mascot. Every step can be skipped |
+| **Home** | Period switch (today, week, month, quarter, year, all time), just me / with shared, spending, income, savings, left per day, where it went, budget progress, 6-month trend, month-end estimate (labelled), goals, upcoming bills, level and streak, insights, recent transactions |
+| **Transactions** | Quick add, edit, delete, search and filters, review queue for uncertain rows, multi-currency amounts, payment method, trip and joint flags |
+| **Import** | Bank statement PDFs: OCBC FRANK has a dedicated parser, and other banks use a generic parser with bank, period and currency detection. Scanned PDFs and photos go through on-device OCR. CSV and Excel files get column mapping. Every file goes to a review table with balance checks and duplicate detection, and nothing is saved until you confirm. Re-importing the same statement is blocked |
+| **Receipts** | Camera or file, rotate, crop, enhance, on-device OCR, merchant/date/total, line items, service charge, GST (inclusive or added), discounts, check that lines add up, duplicate match against saved transactions, optionally keep the photo |
+| **Budgets** | Monthly, weekly and daily limits, category targets with warning thresholds, a daily allowance that can include recurring bills and goal plans |
+| **Analytics** | Totals and comparisons for any period, top categories, merchants and days, trends, correlations shown with sample sizes, month-end forecast (estimate) |
+| **Ask Hazel** | Answers questions from your own summaries on the device. Optionally, a server route can also ask Claude, sending a summary only (see section 3) |
+| **Planning** | Goals with contributions, milestones and rewards. Trips and occasions with budget lines and spend vs plan. Recurring bills and subscriptions, which are never charged or cancelled for you. Debts with snowball and avalanche plans. Assets and net worth (estimates labelled). Calendar with a personal/joint toggle |
+| **Together** | Couple or family spaces by invitation only. Roles (admin, adult member, view only, dependent). Per-member sharing settings. Shared expenses split equally, by percentage, by custom amounts or by income ratio. Who owes whom, per currency. Settlements that count once the other person confirms |
+| **Rewards** | XP and levels, badges, forgiving streaks, challenges, weekly review. XP comes from tracking, saving and staying on budget, never from spending |
+| **Notifications** | In-app notification centre (budget warnings, bills due, goals, imports to review, insights, partner activity), per-topic preferences, optional browser notifications showing titles only |
+| **Settings** | Account, preferences, appearance (light, dark, pastel, system; six accents; reduced motion), categories and subcategories with icons and colours, currencies and exchange rates, privacy: export everything (Excel, JSON, CSV), receipt-photo retention, delete account |
+| **App** | Installable PWA with shortcuts (quick add, scan, add to a goal) and an offline page. Financial data is never cached offline |
+
+---
+
+## 2. Setup
 
 ### Prerequisites
 
 - Node.js 20 or newer (tested with Node 22) and npm
-- A free Supabase account
+- A Supabase project (the Free plan is enough)
 
 ### Install
 
@@ -27,28 +65,50 @@ git clone https://github.com/Jssoh26/FinanceApp.git && cd FinanceApp
 npm install
 ```
 
-### Create and configure the Supabase project
+`npm install` also copies the PDF.js worker and the Tesseract OCR files into `public/` (they are
+served from your own site; nothing is loaded from a CDN).
 
-1. Create a new project at <https://supabase.com/dashboard> (Free plan is enough).
-2. **Run the migrations, in order.** Open **SQL Editor → New query**, paste each file's contents and
-   click **Run**:
+### Configure Supabase
+
+1. **Run the migrations, in order.** Use **SQL Editor → New query**: paste each file, then click
+   **Run**. With the Supabase CLI, `supabase link` then `supabase db push` does the same.
    1. `supabase/migrations/20261130000100_schema.sql`
    2. `supabase/migrations/20261130000200_rls.sql`
    3. `supabase/migrations/20261130000300_functions.sql`
+   4. `supabase/migrations/20261211000100_profiles.sql`
+   5. `supabase/migrations/20261211000200_core_finance.sql`
+   6. `supabase/migrations/20261211000300_households.sql`
+   7. `supabase/migrations/20261211000400_planning.sql`
+   8. `supabase/migrations/20261211000500_engagement.sql`
+   9. `supabase/migrations/20261211000600_storage.sql` (creates the **private** `receipts` bucket and its policies)
+   10. `supabase/migrations/20261211000700_receipt_attach.sql`
 
-   (If you use the Supabase CLI, `supabase link` then `supabase db push` applies the same folder.)
-   Do **not** run anything in `supabase/tests/` against your project; that folder is for local testing only.
-3. **Auth URLs:** go to **Authentication → URL Configuration**:
-   - Site URL: `http://localhost:3000`
-   - Redirect URLs: add `http://localhost:3000/auth/confirm`
-   (Add your deployed URL's `/auth/confirm` too if you deploy.)
-4. **Email/password** is enabled by default (Authentication → Sign In / Providers → Email). With
-   “Confirm email” on, new users must click the emailed link before signing in. Supabase's built-in
-   email sender is rate-limited on the Free plan (a few emails per hour). For testing you can turn
-   “Confirm email” off, or add your own SMTP server under Authentication → Emails.
-5. **Keys:** go to **Project Settings → API Keys** and copy the **Project URL** and the
-   **publishable** key (`sb_publishable_…`). Never use the secret / `service_role` key in this app.
-   The app refuses to start with a secret key.
+   The 2026-12-11 migrations are additive. Accounts created with the first version keep their data,
+   and their categories are matched to the new defaults on first sign-in. Never run anything in
+   `supabase/tests/` against a real project.
+2. **Auth URLs** (Authentication → URL Configuration):
+   - **Site URL:** `http://localhost:3000` (your deployed URL in production).
+   - **Redirect URLs:** add `http://localhost:3000/auth/confirm**`. Add the same path on your deployed
+     domain. Every email link and Google sign-in comes back through `/auth/confirm?next=…`.
+3. **Email confirmation:**
+   - Keep **Confirm email** on (Authentication → Sign In / Providers → Email). The app also blocks
+     unverified accounts in its middleware.
+   - For real use, add your own SMTP server under Authentication → Emails. Supabase's built-in sender
+     allows only a few emails per hour.
+   - Optional, recommended: make confirmation links work on any device. The default link uses a
+     one-time code tied to the browser that signed up. To change it, edit **Authentication → Email
+     Templates → Confirm signup** so the link is
+     `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email&next=/welcome`.
+     `/auth/confirm` handles both kinds of link.
+4. **Google sign-in** (optional):
+   - Create an OAuth client in Google Cloud. Set its authorised redirect URI to
+     `https://<project-ref>.supabase.co/auth/v1/callback`.
+   - Enable **Google** under Authentication → Providers with that client ID and secret.
+   - Set `NEXT_PUBLIC_ENABLE_GOOGLE_AUTH=true`.
+   - Without these steps, the Google button is hidden.
+5. **Keys:** in **Project Settings → API Keys**, copy the **Project URL** and the **publishable** key
+   (`sb_publishable_…`). Never use the secret / `service_role` key in this app; it refuses to start
+   with one.
 
 ### Environment
 
@@ -56,12 +116,14 @@ npm install
 cp .env.example .env.local
 ```
 
-Edit `.env.local`:
-
-```
-NEXT_PUBLIC_SUPABASE_URL=https://<your-project-ref>.supabase.co
-NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
-```
+| Variable | Required | Purpose |
+| --- | --- | --- |
+| `NEXT_PUBLIC_SUPABASE_URL` | yes | Project URL |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | yes | Publishable key (safe in the browser; RLS protects the data) |
+| `NEXT_PUBLIC_ENABLE_GOOGLE_AUTH` | no | `true` shows “Continue with Google” |
+| `STASHIT_AI_ASSISTANT` | no | `on` lets Ask Hazel offer the optional Claude answer |
+| `ANTHROPIC_API_KEY` | no | Server-only key for that route. Never prefix it with `NEXT_PUBLIC_` |
+| `TEST_USER_A_*`, `TEST_USER_B_*` | no | Only for `npm run check:live` |
 
 ### Run
 
@@ -69,7 +131,7 @@ NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
 npm run dev
 ```
 
-Open <http://localhost:3000>, create an account, and follow the flow. For a production build:
+Open <http://localhost:3000>. For production:
 
 ```bash
 npm run build
@@ -79,150 +141,158 @@ npm run build
 npm start
 ```
 
+### External services the browser may call
+
+| Service | When | What is sent |
+| --- | --- | --- |
+| Your Supabase project | Always | Your session and the rows you save |
+| `api.pwnedpasswords.com` | Choosing a password | The first 5 characters of the password's SHA-1 hash (k-anonymity). If it is unreachable, sign-up still works |
+| `api.frankfurter.dev` (ECB rates) | Only when you press “Get today's rates” / “Get rates for past months” | Currency codes and dates |
+| Anthropic API (from the server) | Only if enabled and you tick “Also ask Claude” | Your question and a summary (see below) |
+
+No analytics or tracking scripts are included.
+
 ---
 
-## 2. Sample data
+## 3. Privacy and security
+
+**Saved:**
+
+- Confirmed transactions, with optional line items.
+- Categories, budgets and goals.
+- Trips, recurring items, debts and assets.
+- Your profile and questionnaire answers.
+- Household data you create or are invited to.
+- Import metadata: bank, period, row count and a fingerprint.
+
+**Not saved:**
+
+- Statement files.
+- Account and card numbers.
+- Statement balances.
+- Payment reference messages.
+- Receipt photos, unless you choose to keep them. In that case they go to the private bucket, inside
+  a folder only you can access, and are shown through short-lived signed URLs.
+
+How it is enforced:
+
+- **Row Level Security on every table.** Child rows reference parents through `(id, user_id)` keys, so
+  nobody can attach rows to someone else's import, category or goal.
+- **Sharing is explicit.**
+  - Nobody is linked automatically by email, phone or relationship status. Joining needs an
+    invitation that the invited, verified email address accepts.
+  - Invitation links are single use and expire after 7 days. Only a hash of the token is stored.
+  - Members see shared expenses, joint items and whatever each person has chosen to share; by default,
+    nothing personal.
+  - Leaving ends access immediately.
+- **Verified email required.** Unverified users cannot open any financial page or read data.
+- **Passwords** are handled only by Supabase Auth.
+- **No logging.** Statement contents, descriptions and amounts are never logged. ESLint forbids
+  `console.log` in app code.
+- **Safe exports.** Text cells are written as text, and CSV cells that start with `= + - @` are
+  prefixed, so a description can never run as a formula.
+- **Ask Hazel with Claude (optional):**
+  - The server route answers only verified users and allows 20 questions per user per hour.
+  - It receives a capped summary: the last four months' spending, income, savings and debt paid, with
+    spending by category name, and progress on up to 20 goals. It never receives transactions,
+    merchants, descriptions, statements or receipts.
+  - The page shows exactly what will be sent before you send it.
+  - The route uses `claude-opus-5-5` with server-side refusal fallbacks enabled
+    (`server-side-fallback-2026-07-01`, `fallbacks: "default"`). If the model declines a request, the
+    API retries it on a fallback model chosen by Anthropic.
+  - Answers state their basis and are not financial, tax or legal advice.
+- **Account deletion** (Settings → Privacy):
+  - Removes your account, every row you own and any kept receipt photos.
+  - You leave your shared spaces. Expenses other members recorded stay with them.
+
+---
+
+## 4. How the main pieces work
+
+### Statement import
+
+- **Reading the file:**
+  - Files are read in the browser and never uploaded.
+  - OCBC FRANK PDFs use a layout parser (`src/lib/parser/ocbc.ts`). It works from text positions and
+    reads the brought-forward and carried-forward balances and the statement totals line.
+  - Other PDFs use the generic parser (`src/lib/parser/generic.ts`), which detects bank, period,
+    currency and debit/credit or CR/DR layouts.
+  - Scanned PDFs and images go through on-device OCR, and the review screen marks low-confidence rows.
+  - CSV and Excel files open a column-mapping step first.
+- **The review table:**
+  - Every row is editable.
+  - A running balance check runs where the statement prints balances.
+  - Rows the parser was unsure about are tagged **Check**. They stay in the review queue after saving.
+- **Duplicates:**
+  - A whole statement is fingerprinted, and a second save is rejected by the database.
+  - Rows matching ones you already saved (one-for-one) are tagged **Possible duplicate** and left out
+    unless you tick them.
+- **Categorising:** merchant rules (`src/lib/rules.ts`) suggest categories. "Remember for this
+  merchant" saves your own rule.
+
+### Daily allowance
+
+```
+amount left     = available balance − upcoming bills − savings set-aside
+                  (− recurring bills due before the reset date, if included)
+                  (− planned goal contributions before the reset date, if included)
+days remaining  = days from today (included) to the reset date (excluded), in your time zone
+daily allowance = max(0, amount left) ÷ days remaining   (rounded down to the cent)
+shortfall       = −amount left, shown separately when amount left < 0
+```
+
+### Money and currencies
+
+- Amounts are integer hundredths in TypeScript and `numeric` in Postgres.
+- Each amount keeps its own currency.
+- Totals in your main currency use exchange rates that you fetch or enter. Saved amounts are never
+  rewritten.
+- If a rate is missing, the app tells you which currency needs one.
+
+### Shared expenses
+
+- Splits are worked out in `src/lib/splits.ts` and saved atomically by `save_shared_expense`.
+- Balances are calculated per currency, so amounts in different currencies are never mixed.
+- Settlements count only once the other person confirms them.
+
+---
+
+## 5. Sample data
 
 All sample data is **synthetic**: fictional names, merchants and numbers.
 
 | File | What it is |
 | --- | --- |
-| `fixtures/ocbc-frank-synthetic.pdf` | 3-page statement in the OCBC FRANK layout (Oct 2026): 15 rows with debits, credits, wrapped descriptions, a refund, an own-account transfer, two identical same-day purchases, generic PayNow transfers, a page-2 legend page, rotated margin text and the `Total Withdrawals/Deposits` footer |
-| `fixtures/ocbc-frank-synthetic-flags.pdf` | Same statement with one unreadable amount and one misprinted balance (exercises review flags) |
-| `fixtures/scanned-synthetic.pdf` | Image-only PDF (no text layer) |
+| `fixtures/ocbc-frank-synthetic.pdf` | 3-page OCBC FRANK-layout statement (Oct 2026), 15 rows: debits, credits, wrapped descriptions, a refund, an own-account transfer, repeated purchases, PayNow transfers, a legend page, rotated margin text, totals footer |
+| `fixtures/ocbc-frank-synthetic-flags.pdf` | Same with one unreadable amount and one misprinted balance |
+| `fixtures/scanned-synthetic.pdf` | Image-only PDF (OCR path) |
 | `fixtures/encrypted-synthetic.pdf` | Password-protected PDF |
-| `fixtures/other-bank-synthetic.pdf` | Text PDF from a non-OCBC layout |
-| `scripts/make-fixtures.ts` | Regenerates all of the above (`npm run fixtures`) |
+| `fixtures/other-bank-synthetic.pdf` | Text PDF in a non-OCBC layout (generic parser) |
+| `scripts/make-fixtures.ts` | Regenerates them (`npm run fixtures`) |
 
-To fill an account with three months of history (manual totals for the three complete months before
-the current Singapore month, plus a S$500 / S$120 / S$80 budget resetting in 10 days):
+To give an account three months of category totals and a budget (S$500 / S$120 / S$80, resetting in
+10 days):
 
 ```bash
 SAMPLE_USER_EMAIL=you@example.com SAMPLE_USER_PASSWORD='your-password' npm run seed:sample
 ```
 
-Then import `fixtures/ocbc-frank-synthetic.pdf` on the **Import PDF** page.
-
 ---
 
-## 3. How it works
-
-### User flow
-
-1. **Sign up / sign in** (email + password; password reset by email; sign out in the top bar).
-2. **Budget**: current available balance, upcoming bills still unpaid, savings still to set aside,
-   and a budget reset date (must be after today). Tick which categories the bills reserve covers.
-3. **Import PDF** or **Manual entry**.
-4. **Review** the editable table → **Save**.
-5. **Dashboard** → **Download Excel**.
-
-### PDF import (OCBC FRANK)
-
-- The PDF is read **in the browser** with PDF.js and never uploaded. Only the rows you confirm are saved.
-- The parser (`src/lib/parser/ocbc.ts`) works on text **positions**: it finds the
-  `Date | Value Date | Description | Cheque | Withdrawal | Deposit | Balance` header on each page,
-  assigns amounts to columns by x-position, joins wrapped description lines, skips pages without a
-  transaction header (the code legend), ignores rotated margin text and the footer, reads
-  `BALANCE B/F`, `BALANCE C/F` and `Total Withdrawals/Deposits`, and infers the year from the
-  statement period (so `01 MAR` on a February statement, or `02 JAN` on a December one, is dated correctly).
-- Checks surfaced in the review screen: running balance (previous balance − debit + credit must equal
-  the printed balance, recomputed live as you edit), row totals vs. the statement's own totals line,
-  closing balance, unreadable dates/amounts (excluded until fixed).
-- Errors: scanned/image-only, password-protected, non-OCBC and corrupt files each get a clear message.
-- Saved description = statement text with masked card numbers (`xx-1234`), purchase-date stamps,
-  terminal IDs and `OTHR …` payment references/messages removed. The full original text is visible
-  in the review screen only.
-
-### Categories, kinds and rules
-
-- Starter categories: Food, Transport, School Related, Shopping & Lifestyle, Bills, Entertainment, Other.
-- Every row has a **kind**: `expense`, `income`, `transfer` or `refund`.
-  - Spending = expenses − refunds (a refund is deducted from its category).
-  - Income and transfers never count as spending.
-- Merchant rules (`src/lib/rules.ts`) match whole words, e.g. `KOPITIAM`/`NDL` → Food, `BUS/MRT` → Transport,
-  `NANYANG TECHNOLO` → School Related, `SINGTEL` → Bills. Generic PayNow transfers to people,
-  unknown PayNow-UEN payees, incoming transfers and own-account transfers are flagged **Needs review**.
-- Tick **Remember for this merchant** after changing a row to create your own rule (checked first next time).
-
-### Duplicates and overlaps
-
-- **Same statement twice:** a SHA-256 fingerprint of the statement period + parsed rows is saved with
-  each import under a unique constraint. Re-importing is detected before saving and blocked by the database.
-- **Overlapping statements:** each saved row keeps a one-way hash of (date, direction, amount, description).
-  Rows in a new statement that match saved rows are flagged **Possible duplicate** and excluded by
-  default. Matching is one-for-one, so genuine repeated purchases (same merchant, amount and day)
-  are kept.
-- **Manual totals vs. imported rows:** when both exist for the same month and category, the app flags
-  the overlap and you choose which source counts. Until you choose, imported rows count. The choice
-  is used everywhere: dashboard, history suggestions and the spreadsheet (one function,
-  `src/lib/summary.ts`, computes all of them).
-
-### Budget calculations
-
-```
-amount left     = available balance − upcoming bills − savings set-aside
-days remaining  = days from today (included) to the reset date (excluded), Singapore dates
-daily allowance = max(0, amount left) ÷ days remaining    (rounded down to the cent)
-shortfall       = −amount left, shown separately when amount left < 0
-```
-
-Example: S$500 − S$120 − S$80 = **S$300** left; 10 days → **S$30.00 per day**.
-
-**Use previous months** (dashboard toggle): uses spending in up to three complete months before the
-current Singapore month to split the amount left across categories, proportional to the average
-monthly spending, excluding categories covered by the bills reserve. If there is no usable history it
-says so. When off, suggestions are hidden; the daily allowance and actual breakdown stay.
-
-### Excel export
-
-The **Download Excel** button builds the workbook in the browser (`src/lib/export/workbook.ts`):
-
-- **Main sheet** (named after the month), styled after the reference spreadsheet: purple header,
-  coloured Month / Earn-Spend / Category cells, columns **Month, Earn/Spend, Category, Amount,
-  Carryover, Target, Over/Under, Notes**. Earn row, one Spend row per category, Net rows
-  (Total income, Total spending, Net). Carryover is blank unless you entered one. Over/Under shows
-  “Under S$x” / “Over S$x”.
-- **Transactions** sheet: every saved row for the month with whether and why it counts.
-- **Budget** sheet: the allowance calculation and any suggestions.
-- Totals are formulas **with cached values** computed by the same code as the dashboard, so they match
-  before and after recalculation. Descriptions and notes are written as plain text cells, so values
-  like `=HYPERLINK(...)`, `+65…`, `-…` or `@…` are never treated as formulas.
-
-### Data, privacy and security
-
-- Saved: confirmed transactions (date, description, amount, direction, kind, category, review flag,
-  note, row hash), monthly totals, targets/carryovers/source choices, budget settings, merchant rules,
-  and import metadata (bank, period, row count, fingerprint).
-- Not saved: the PDF, account numbers, card numbers, balances, payment reference messages.
-- No analytics. Statement contents are never logged (ESLint forbids `console.log` in app code; a test
-  enforces it).
-- Only the Supabase **publishable** key is used in client code.
-- **Row Level Security** on every table, with separate SELECT / INSERT / UPDATE / DELETE policies
-  checking `auth.uid() = user_id`. Anonymous requests have no table privileges.
-- **Cross-user references are impossible:** child rows reference parents through composite foreign
-  keys `(id, user_id)`, so a transaction can only point to an import/category owned by the same user.
-- RPCs (`save_import`, `clear_my_financial_data`, `ensure_default_categories`) are `SECURITY INVOKER`,
-  so RLS still applies. `save_import` is atomic.
-- **Data page:** delete an import (its transactions cascade), delete merchant rules, or **clear all saved
-  financial data**. Signing out does a full page reload, so no financial data stays in the tab.
-
----
-
-## 4. Tests and checks
+## 6. Tests and checks
 
 | Command | What it checks |
 | --- | --- |
-| `npm test` | 37 unit tests: parser vs. expected synthetic rows (debit, credit, wrapped description, ambiguous row, page header, legend page, year rollover), error PDFs, rules, review/save payload, duplicate and overlap handling, budget maths (S$300 / S$30 example, shortfall, Singapore dates), overlap resolution without double counting, history toggle on/off/insufficient, workbook totals = dashboard totals, formula-safe text, migration/RLS consistency |
-| `npm run typecheck` / `npm run lint` / `npm run build` | TypeScript, ESLint, production build |
-| `npm run test:rls` | 43 RLS checks against a **local throwaway PostgreSQL 15+** with the real migrations (see below) |
-| `npm run test:e2e:mock` | 52 browser checks of the full UI flow against a local mock of Supabase (see below) |
-| `npm run check:live` | Two-account isolation check against **your real Supabase project** |
+| `npm test` | 114 unit tests in 11 files: OCBC and generic parsers, CSV/receipt parsing, review and save payloads, duplicates, budget and allowance maths, summaries, splits, gamification, notifications, insights and correlations, recurring detection, exports, formula-safe text, migration/RLS consistency |
+| `npm run typecheck` · `npm run lint` · `npm run build` | TypeScript, ESLint, production build |
+| `npm run test:rls` | 149 database checks on a local throwaway PostgreSQL 15+ with the real migrations: 49 per-user isolation checks (imports, categories, transactions, manual totals, receipt attachment) and 100 for the newer tables and sharing (profiles, goals, trips, invitations, roles, member visibility, shared expenses, splits, settlements, receipt photo folders, leaving, account deletion) |
+| `npm run test:e2e:mock` | 52 browser checks against a local mock of Supabase (below) |
+| `npm run check:live` | 30 two-account checks against **your real Supabase project**, including a real invitation |
 
 ### Local RLS test (no Supabase needed)
 
-Needs PostgreSQL 15+ running locally. `supabase/tests/local_auth_stub.sql` recreates the parts of
-Supabase the migrations rely on (`anon`/`authenticated` roles, `auth.users`, `auth.uid()` reading
-the JWT claims). Each check then runs the way the Supabase Data API runs a request:
+`supabase/tests/local_auth_stub.sql` recreates the parts of Supabase the migrations rely on (roles,
+`auth.users`, `auth.uid()`, `storage`). Each check runs the way the Supabase Data API runs a request:
 `SET LOCAL ROLE authenticated` plus the user's JWT claims.
 
 ```bash
@@ -233,18 +303,19 @@ createdb rls_test
 RLS_TEST_DATABASE_URL=postgres://postgres@localhost:5432/rls_test npm run test:rls
 ```
 
-### Local end-to-end UI test (no Supabase needed)
+### Local end-to-end test (no Supabase needed)
 
-`scripts/dev-mock-supabase.mjs` is a **dev-only** stand-in that answers the Auth and REST calls this
-app makes, executing them against a local Postgres database (with the real migrations and RLS) as the
-`authenticated` role. It is not Supabase and not secure. Use it only for local testing.
+`scripts/dev-mock-supabase.mjs` is a **dev-only** stand-in for Supabase Auth, the Data API and
+Storage. It runs each request against a local Postgres (real migrations and RLS) as the
+`authenticated` role. With `MOCK_CONFIRM_EMAIL=1` it requires email confirmation, exposing the link at
+`/__mock/confirm-link` instead of sending mail. It is not Supabase and not secure.
 
 ```bash
 createdb finance_e2e
 ```
 
 ```bash
-MOCK_DATABASE_URL=postgres://postgres@localhost:5432/finance_e2e npm run mock:supabase
+MOCK_CONFIRM_EMAIL=1 MOCK_DATABASE_URL=postgres://postgres@localhost:5432/finance_e2e npm run mock:supabase
 ```
 
 In a second terminal:
@@ -263,95 +334,114 @@ In a third terminal (needs Playwright with Chromium):
 E2E_DATABASE_URL=postgres://postgres@localhost:5432/finance_e2e npm run test:e2e:mock
 ```
 
-Screenshots and the downloaded workbook are written to `test-results/` (git-ignored).
+The run covers:
+
+- sign-up (password rules, show/hide, confirmation required, sign-in refused before confirming);
+- onboarding with a partner invitation and a goal;
+- quick add;
+- statement import with review flags and re-import blocking;
+- goal contribution;
+- the partner signing up from the invitation, accepting, splitting an expense and settling up;
+- direct API isolation checks;
+- JSON export of own rows only;
+- 26 pages × 9 viewports with no horizontal scroll;
+- account deletion.
+
+`E2E_SWEEP=0` skips the viewport sweep. Screenshots go to `test-results/` (git-ignored).
 
 ### Live check (your Supabase project)
 
-Create two throwaway accounts, add `TEST_USER_A_EMAIL`, `TEST_USER_A_PASSWORD`, `TEST_USER_B_EMAIL`
-and `TEST_USER_B_PASSWORD` to `.env.local`, then:
+1. Create two throwaway accounts and confirm both emails.
+2. Add their credentials to `.env.local`.
+3. Run:
 
 ```bash
 npm run check:live
 ```
 
-It uses only the publishable key: user B tries to read, edit, delete and reference user A's rows
-through direct API requests, and an anonymous client tries to read and call RPCs. It cleans up afterwards.
+It uses only the publishable key:
+
+- User B tries to read, edit, delete and reference user A's rows.
+- B is then invited to a temporary couple space. The check confirms B sees the shared expense, still
+  sees none of A's personal data, cannot add themselves, cannot reuse the link, and loses access on
+  leaving.
+- Everything it created is removed afterwards.
 
 ---
 
-## 5. Verification status
+## 7. Verification status
 
-**Passed in this environment**
+**Verified in the build environment**
 
-- Unit tests (37), typecheck, lint, production build.
-- Parser on the synthetic fixtures, including debit, credit, wrapped description and ambiguous rows.
-- Parser on a real OCBC FRANK e-statement (12 pages, February 2026). The file stayed local and was not
-  committed. All 101 rows were read, the row totals matched the statement's `Total Withdrawals/Deposits`
-  line exactly, every running balance matched, and the closing balance matched `BALANCE C/F`.
-- RLS (43 checks) on PostgreSQL 16 with the real migrations: two users cannot read, edit, delete,
-  spoof ownership of, or reference each other's imports/categories; anonymous access refused; duplicate
-  statement saves rejected; atomic save; cascade delete; clear-all. A mutation check (RLS disabled on one
-  table) made 9 of these checks fail, confirming they detect a missing policy.
-- End-to-end UI (52 checks) in Chromium against the mock: sign-up, sign-out, password reset, budget
-  (S$300 / S$30, shortfall, future reset date), import + review + save, re-import blocked, scanned and
-  encrypted errors, manual entry add/edit/delete, overlap resolution (S$100.35 → S$115.15, no double
-  count), targets and negative carryover, history toggle on/off, Excel download whose totals equal the
-  dashboard, phone-width layout without horizontal scroll, transactions review queue, account isolation
-  through direct API calls, delete import, clear all data.
-- The exported workbook opens in LibreOffice Calc, and its recalculated formulas equal the cached values.
+- Unit tests (114), typecheck, lint, production build.
+- RLS: 49 + 100 checks on PostgreSQL 16 with all ten migrations.
+- End-to-end: 52 checks in Chromium against the mock, with email confirmation on.
+- The live check script passes against the mock.
+- OCBC parser on one real OCBC FRANK statement (February 2026, 12 pages). The file stayed local and
+  was not committed. All 101 rows were read. Totals, every running balance and the closing balance
+  matched.
+- Earlier: the exported monthly workbook opened in LibreOffice and its formulas recalculated to the
+  cached values.
 
-**Still needs live verification (requires your Supabase credentials)**
+**Needs checking with real services**
 
-- Running the three migrations on a real Supabase project (they target PostgreSQL 15+ and Supabase's
-  `auth` schema; `ON DELETE SET NULL (column)` needs PostgreSQL 15+, which all current Supabase projects run).
-- Real Supabase Auth emails: sign-up confirmation and password-reset links landing on `/auth/confirm`
-  with your Site URL / Redirect URL settings.
-- `npm run check:live`: two-account isolation through the real Supabase Data API (PostgREST). The local
-  tests reproduce how PostgREST applies roles and claims but are not PostgREST itself.
-- Opening an exported workbook in Microsoft Excel and in Google Sheets (verified in LibreOffice only).
+- **Supabase setup:** running the migrations on a real project and `npm run check:live` there.
+- **Auth:** real Supabase emails (confirmation, password reset, email change) arriving through your SMTP
+  and landing on `/auth/confirm`, and Google sign-in.
+- **Storage:** upload, signed URLs and deletion of kept receipt photos.
+- **Phones:** the receipt camera on real phones (iOS Safari and Android Chrome), and OCR accuracy on
+  real receipts and scanned statements.
+- **Generic parser** on real statements from other banks. It has been tested on synthetic layouts only.
+- **Ask Hazel with Claude** using a real `ANTHROPIC_API_KEY`.
+- **PWA:** installing it on iOS and Android.
+- **Excel:** opening exports in Microsoft Excel and Google Sheets.
 
-### OCBC parser: what still needs checking against more statements
+**Not implemented**
 
-The layout handling was built from one real OCBC FRANK statement and synthetic variations. These cases
-have not been seen in a real statement yet:
+- Email and push notifications. Notifications are in-app, plus optional browser notifications while
+  the app is open.
+- Automatic bank connections. Data comes from imports, receipts and manual entry.
 
-- A statement whose period crosses December → January (year inference is unit-tested only).
-- Rows with a cheque number in the Cheque column.
-- A single transaction whose description continues onto the next page.
-- Multiple accounts or currencies in one statement, or a combined OCBC statement for several products.
-- Rows where the bank prints no running balance.
-- Future layout changes. The header-based column detection tolerates small shifts. Renamed headers
-  would need a code change.
+### OCBC parser: cases not yet seen in a real statement
 
-If an import shows a balance mismatch or a totals warning, check those rows in the review table before
-saving. The app never saves anything you have not confirmed.
+- Periods crossing December → January (unit-tested only).
+- Cheque numbers.
+- A description continuing onto the next page.
+- Several accounts or currencies in one statement.
+- Rows without a running balance.
+- Renamed column headers.
+
+If an import shows a balance mismatch, check those rows before saving. Nothing is saved without your
+confirmation.
 
 ---
 
-## 6. Project structure
+## 8. Project structure
 
 ```
 FinanceApp/
 ├── src/
-│   ├── app/                     Next.js routes
-│   │   ├── (app)/               signed-in pages: dashboard, budget, import, manual, transactions, data
-│   │   ├── login, signup, forgot-password, update-password, auth/confirm, setup
-│   ├── components/              shared UI (nav, inputs, pie chart, allowance breakdown, source choice)
+│   ├── app/
+│   │   ├── (app)/            signed-in pages: home, transactions, import, scan, analytics, assistant,
+│   │   │                     budget, dashboard (monthly report), manual, goals, trips, calendar,
+│   │   │                     recurring, wealth, together, rewards, notifications, profile, settings/*, data
+│   │   ├── (onboarding)/     welcome (setup wizard), invite
+│   │   ├── api/assistant/    optional server route for Ask Hazel + Claude
+│   │   ├── auth/confirm/     email links and OAuth return
+│   │   └── login, signup, verify-email, forgot-password, update-password, offline, setup
+│   ├── components/           app shell, design-system components, forms, charts, brand
 │   ├── lib/
-│   │   ├── parser/              OCBC FRANK parser (pure), PDF.js extraction, browser loader
-│   │   ├── export/workbook.ts   Excel export
-│   │   ├── summary.ts           single source of truth for spending totals
-│   │   ├── budget.ts            daily allowance
-│   │   ├── suggestions.ts       history-based suggestions
-│   │   ├── rules.ts             merchant rules
-│   │   ├── dedupe.ts            fingerprints and overlap detection
-│   │   ├── review.ts            review rows → save payload
-│   │   ├── data.ts              Supabase data access (RLS-enforced)
-│   │   └── supabase/            browser/server clients, config
-│   └── middleware.ts            session refresh + route protection
-├── supabase/migrations/         versioned SQL migrations
-├── supabase/tests/              local-only auth stub for RLS tests
-├── fixtures/                    synthetic statements
-├── scripts/                     fixtures, RLS test, mock Supabase, e2e, live check, sample seed
-└── tests/                       Vitest unit tests
+│   │   ├── parser/           OCBC, generic PDF, CSV/XLSX, PDF.js extraction
+│   │   ├── export/           monthly workbook, full data export
+│   │   ├── data.ts           Supabase data access (RLS-enforced)
+│   │   └── …                 money, fx, budget, summary, analytics, insights, splits, planning,
+│   │                         gamification, notifications, receipt, ocr, image, password, theme
+│   └── middleware.ts         session refresh, route protection, verified-email gate
+├── supabase/migrations/      versioned SQL (additive)
+├── supabase/tests/           local-only Supabase stub for RLS tests
+├── public/                   manifest, service worker, icons (OCR and PDF workers copied at install)
+├── fixtures/                 synthetic statements
+├── scripts/                  fixtures, icons, RLS tests, mock Supabase, e2e, live check, sample seed
+├── docs/                     design system, StashIt plan
+└── tests/                    Vitest unit tests
 ```

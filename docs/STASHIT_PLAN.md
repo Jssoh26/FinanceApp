@@ -80,13 +80,32 @@ an ISO currency. Display conversion uses stored, dated rates and never rewrites 
 
 ## 3. Stages
 
-| # | Stage | Scope | Status |
-| --- | --- | --- | --- |
-| 1 | Foundation | Brand (logo, icon, mascot "Hazel", palette, type), design-system CSS, themes + accents, responsive shell (sidebar / rail / bottom nav), password rules + strength + show/hide + leaked check, verify-email gate + resend, Google (optional), onboarding wizard + questionnaire + personalisation, settings | in progress |
-| 2 | Core finance | Manual transactions, paginated transaction list, categories/subcategories/icons/colours/budgets, income and savings kinds, budgets (monthly/weekly/daily/category) with warnings, customisable allowance, home dashboard, multi-currency | planned |
-| 3 | Imports | Generic statement parser (bank/period/currency detection, CR/DR and debit/credit layouts), OCBC kept, CSV/XLSX with column mapping, scanned-PDF OCR, receipt camera (capture, rotate, crop, enhance, OCR, line items, GST, discounts), shared review + duplicate detection | planned |
-| 4 | Analytics | Period stats (day → lifetime), comparisons, top categories/merchants/transactions/days/weeks/months, trends, correlations with sample sizes, forecasts, data-backed insights, assistant | planned |
-| 5 | Shared finance | Households (couple/family), invitations, roles, sharing permissions, joint/personal/household views, shared expenses with equal/percentage/custom/income-ratio splits, balances, settlements | planned |
-| 6 | Planning | Goals + contributions + rewards + celebration, trips/occasions with budget lines and post-trip analysis, recurring bills/subscriptions, debts (snowball/avalanche), assets and net worth history, financial calendar | planned |
-| 7 | Engagement + mobile | XP/levels, achievements, forgiving streaks, challenges, mascot reactions, notification centre + preferences, PWA (manifest, icons, offline shell), mobile quick add | planned |
-| 8 | QA | RLS suite for every table and sharing rule, unit tests, mock e2e incl. verification and partner flows, responsive sweep at 9 viewports on every page, lint, typecheck, build | planned |
+| # | Stage | Scope | Status | Evidence |
+| --- | --- | --- | --- | --- |
+| 1 | Foundation | Brand (logo, icon, mascot "Hazel", palette, type), design-system CSS, themes + accents + motion, responsive shell (sidebar / rail / bottom nav), password rules + strength + show/hide + leaked check, verify-email gate + resend, Google (optional), onboarding wizard + questionnaire + personalisation, settings | done | e2e: sign-up, confirmation gate, onboarding, settings pages; unit tests for password rules and personalisation; Google not tested live |
+| 2 | Core finance | Manual transactions, paginated list, categories/subcategories/icons/colours, income/savings/debt kinds, budgets (monthly/weekly/daily/category) with warnings, customisable allowance, home dashboard, multi-currency | done | e2e quick add + list; budget, summary and fx unit tests |
+| 3 | Imports | Generic statement parser, OCBC kept, CSV/XLSX with column mapping, scanned-PDF OCR, receipt camera (capture, rotate, crop, enhance, OCR, line items, GST, discounts), shared review + duplicate detection | done | Parser/CSV/receipt unit tests; e2e import + re-import block; RLS for receipt attachment and photo folders. OCR and camera not tested on real devices; generic parser tested on synthetic layouts only |
+| 4 | Analytics | Period stats (day → lifetime), comparisons, top lists, trends, correlations with sample sizes, forecasts, data-backed insights, assistant (local + optional Claude route) | done | Engine unit tests; pages in the e2e sweep. Claude route not called with a real key |
+| 5 | Shared finance | Households (couple/family), invitations, roles, sharing permissions, joint/personal views, shared expenses with equal/percentage/custom/income-ratio splits, balances, settlements | done | 100 sharing RLS checks; e2e invite → accept → split → settle; live-check script (30 checks, passes on the mock) |
+| 6 | Planning | Goals + contributions + rewards, trips/occasions with budget lines and spend vs plan, recurring bills/subscriptions, debts (snowball/avalanche), assets and net worth, calendar | done | Planning unit tests; e2e goal from onboarding + contribution; RLS for goals and trips |
+| 7 | Engagement + mobile | XP/levels, achievements, forgiving streaks, challenges, weekly review, notification centre + preferences + browser notifications, PWA (manifest, icons, service worker, offline page), mobile quick add | done | Gamification and notification unit tests; build output. PWA install not tested on devices |
+| 8 | QA | RLS suite, unit tests, mock e2e incl. verification and partner flows, 9-viewport sweep on 26 pages, lint, typecheck, build, live-check script | done | 114 unit, 49 + 100 RLS, 52 e2e checks passing; lint, typecheck and build clean |
+
+## 4. Needs live verification (requires real services)
+
+- The ten migrations on a real Supabase project, then `npm run check:live` there.
+- Supabase Auth emails (confirm, reset, change email) through your SMTP, and the optional `token_hash`
+  template for cross-device confirmation links.
+- Google sign-in.
+- Receipt photo upload, signed URLs and deletion in Supabase Storage.
+- Receipt camera and OCR accuracy on real phones and real receipts.
+- Generic parser and OCR on real statements from banks other than OCBC.
+- Ask Hazel's Claude route with a real `ANTHROPIC_API_KEY`.
+- PWA installation on iOS and Android.
+
+## 5. Not built
+
+- Background push notifications and email digests (need a server, VAPID keys and an email provider).
+- Server-sent invitation emails: invitations are private links the inviter shares.
+- Automatic bank connections.
+- Native iOS/Android apps: StashIt is an installable web app.

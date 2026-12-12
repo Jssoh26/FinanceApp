@@ -1,13 +1,13 @@
-import { AppNav } from '@/components/AppNav';
+import { AppShell } from '@/components/AppShell';
 import { FinanceProvider } from '@/components/FinanceProvider';
+import { ToastProvider } from '@/components/ui';
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (
-    <>
-      <AppNav />
+    <ToastProvider>
       <FinanceProvider>
-        <main className="container">{children}</main>
+        <AppShell>{children}</AppShell>
       </FinanceProvider>
-    </>
+    </ToastProvider>
   );
 }

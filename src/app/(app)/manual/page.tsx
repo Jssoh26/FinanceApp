@@ -2,19 +2,20 @@
 
 import { useMemo, useState } from 'react';
 import { useFinance } from '@/components/FinanceProvider';
-import { CategoryChip, CategorySelect, MoneyInput } from '@/components/inputs';
+import { CategoryChip, CategoryPicker, MoneyInput } from '@/components/inputs';
 import { SourceChoice } from '@/components/SourceChoice';
-import { currentMonthSG, isMonthKey, monthLabel } from '@/lib/dates';
+import { isMonthKey, monthLabel, monthOf } from '@/lib/dates';
 import { deleteManualEntry, saveManualEntry } from '@/lib/data';
-import { formatSGD, type Cents } from '@/lib/money';
+import type { Cents } from '@/lib/money';
 import { categorySpendForMonth } from '@/lib/summary';
 import type { ManualEntry } from '@/lib/types';
 
 export default function ManualPage() {
-  const { data, finance, reload } = useFinance();
+  const { data, finance, reload, today, fmt, currency } = useFinance();
+  const formatSGD = (c: Cents) => fmt(c);
   const [editing, setEditing] = useState<ManualEntry | null>(null);
-  const [month, setMonth] = useState(currentMonthSG());
-  const [categoryId, setCategoryId] = useState<string | null>(data.categories[0]?.id ?? null);
+  const [month, setMonth] = useState(monthOf(today));
+  const [categoryId, setCategoryId] = useState<string | null>(data.categories.find((c) => c.kind === 'expense' && !c.archived)?.id ?? null);
   const [amount, setAmount] = useState<Cents | null>(null);
   const [note, setNote] = useState('');
   const [msg, setMsg] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
@@ -89,10 +90,10 @@ export default function ManualPage() {
           </div>
           <div className="field">
             <label htmlFor="category">Category</label>
-            <CategorySelect id="category" categories={data.categories} value={categoryId} onChange={setCategoryId} />
+            <CategoryPicker id="category" categories={data.categories} kind="expense" value={categoryId} onChange={setCategoryId} />
           </div>
           <div className="field">
-            <label htmlFor="amount">Amount spent (S$)</label>
+            <label htmlFor="amount">Amount spent ({currency})</label>
             <MoneyInput id="amount" value={amount} onChange={setAmount} allowEmpty={false} />
           </div>
           <div className="field">

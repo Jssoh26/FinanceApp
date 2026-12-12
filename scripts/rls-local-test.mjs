@@ -77,9 +77,10 @@ await as(A, 'select public.ensure_default_categories()');
 await as(B, 'select public.ensure_default_categories()');
 const catsA = (await as(A, 'select id, name from public.categories order by sort_order')).rows;
 const catsB = (await as(B, 'select id, name from public.categories order by sort_order')).rows;
-check('each user gets their own 7 default categories', catsA.length === 7 && catsB.length === 7 && catsA[0].id !== catsB[0].id);
-const foodA = catsA.find((c) => c.name === 'Food').id;
-const foodB = catsB.find((c) => c.name === 'Food').id;
+const nDefaults = (await as(A, 'select count(*)::int n from public.default_category_catalog()')).rows[0].n;
+check('each user gets their own default categories', nDefaults >= 20 && catsA.length === nDefaults && catsB.length === nDefaults && catsA[0].id !== catsB[0].id);
+const foodA = catsA.find((c) => c.name === 'Food & dining').id;
+const foodB = catsB.find((c) => c.name === 'Food & dining').id;
 
 const payload = (catId, n = 1) => ({
   bank: 'OCBC_FRANK',
@@ -164,13 +165,28 @@ check("B cannot re-point their transaction at A's category", !moveCat.ok && move
 const steal = await as(B, `update public.transactions set user_id = $1 where id = $2`, [A, txnB]);
 check('B cannot hand a row over to A (update with check)', !steal.ok && steal.code === '42501', steal.code);
 
+// ---------- receipts attached to an existing transaction ----------
+const receiptPayload = (cat) =>
+  JSON.stringify({ receipt: { merchant: 'Cafe', purchase_date: '2026-11-03', currency: 'SGD', total: 5.2 }, items: [{ name: 'Latte', amount: 5.2, line_type: 'item', category_id: cat }] });
+const attachBtoA = await as(B, 'select public.attach_receipt($1, $2::jsonb)', [txnA, receiptPayload(null)]);
+check("B cannot attach a receipt to A's transaction", !attachBtoA.ok && attachBtoA.code === 'P0002', attachBtoA.code);
+const attachBwithACat = await as(B, 'select public.attach_receipt($1, $2::jsonb)', [txnB, receiptPayload(foodA)]);
+check("B cannot attach receipt items that use A's category", !attachBwithACat.ok && attachBwithACat.code === '23503', attachBwithACat.code);
+const attachB = await as(B, 'select public.attach_receipt($1, $2::jsonb)', [txnB, receiptPayload(foodB)]);
+check('B can attach a receipt to their own transaction', attachB.ok, attachB.message);
+const attachAgain = await as(B, 'select public.attach_receipt($1, $2::jsonb)', [txnB, receiptPayload(foodB)]);
+check('A transaction takes only one receipt', !attachAgain.ok && attachAgain.code === '23505', attachAgain.code);
+check("A sees none of B's receipts or items", (await as(A, 'select (select count(*) from public.receipts) + (select count(*) from public.transaction_items) as n')).rows[0].n === '0');
+const anonAttach = await as(null, 'select public.attach_receipt($1, $2::jsonb)', [txnB, receiptPayload(null)]);
+check('anon cannot call attach_receipt', !anonAttach.ok && anonAttach.code === '42501', anonAttach.code);
+
 const clearB = await as(B, 'select public.clear_my_financial_data()');
 check('B clears their own data', clearB.ok && (await as(B, 'select count(*)::int n from public.transactions')).rows[0].n === 0);
 
 // ---------- A's data is intact after all of that ----------
 const aTx = await as(A, 'select amount::float8 a from public.transactions order by txn_date');
 check("A's transactions are unchanged", aTx.rows.length === 2 && aTx.rows[0].a === 5.2);
-check("A's category name is unchanged", (await as(A, 'select name from public.categories where id = $1', [foodA])).rows[0].name === 'Food');
+check("A's category name is unchanged", (await as(A, 'select name from public.categories where id = $1', [foodA])).rows[0].name === 'Food & dining');
 check("A's note was stored as plain text", (await as(A, 'select note from public.transactions where id = $1', [txnA])).rows[0].note === '=1+1');
 
 // ---------- anonymous requests ----------

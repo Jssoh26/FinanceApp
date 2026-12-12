@@ -4,7 +4,7 @@ import { daysBetween, todaySG, addMonths } from '@/lib/dates';
 import { suggestAllocations } from '@/lib/suggestions';
 import { computeMonthSummary, type FinanceData } from '@/lib/summary';
 import type { Transaction } from '@/lib/types';
-import { catId, testCategories } from './helpers';
+import { catId, testCategories, TXN_DEFAULTS } from './helpers';
 
 describe('Singapore dates', () => {
   it('uses the Singapore calendar date, not UTC', () => {
@@ -42,6 +42,7 @@ describe('daily allowance', () => {
 let n = 0;
 function tx(date: string, amount: number, kind: Transaction['kind'], cat: string | null, importId = 'imp-1'): Transaction {
   return {
+    ...TXN_DEFAULTS,
     id: `t${++n}`,
     import_id: importId,
     txn_date: date,

@@ -2,6 +2,11 @@ import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 import { PROTECTED_PREFIXES, supabaseConfig } from '@/lib/supabase/config';
 
+const withCookies = (from: NextResponse, to: NextResponse) => {
+  from.cookies.getAll().forEach((c) => to.cookies.set(c));
+  return to;
+};
+
 /** Refreshes the Supabase session cookie and keeps signed-out users away from app pages. */
 export async function middleware(request: NextRequest) {
   const cfg = supabaseConfig();
@@ -32,15 +37,19 @@ export async function middleware(request: NextRequest) {
   if (isProtected && !user) {
     const url = request.nextUrl.clone();
     url.pathname = '/login';
-    url.search = `?next=${encodeURIComponent(path)}`;
-    return NextResponse.redirect(url);
+    url.search = `?next=${encodeURIComponent(path + request.nextUrl.search)}`;
+    return withCookies(response, NextResponse.redirect(url));
+  }
+  // Unverified accounts never reach pages with financial information.
+  if (isProtected && user && !user.email_confirmed_at) {
+    return withCookies(response, NextResponse.redirect(new URL('/verify-email', request.url)));
   }
   if (user && (path === '/login' || path === '/signup')) {
-    return NextResponse.redirect(new URL('/dashboard', request.url));
+    return withCookies(response, NextResponse.redirect(new URL(user.email_confirmed_at ? '/home' : '/verify-email', request.url)));
   }
   return response;
 }
 
 export const config = {
-  matcher: ['/((?!_next/static|_next/image|favicon.ico|pdf.worker.min.mjs|.*\\.(?:svg|png|jpg|ico)$).*)'],
+  matcher: ['/((?!_next/static|_next/image|favicon.ico|pdf.worker.min.mjs|ocr/|icons/|manifest.webmanifest|sw.js|.*\\.(?:svg|png|jpg|ico|wasm|gz|js)$).*)'],
 };

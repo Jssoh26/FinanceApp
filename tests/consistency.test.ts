@@ -16,13 +16,19 @@ describe('project consistency', () => {
     expect(rows).toEqual(DEFAULT_CATEGORIES.map((c) => ({ name: c.name, color: c.color, covered_by_bills: !!c.covered_by_bills })));
   });
 
-  it('every table created in the migrations has RLS enabled with four ownership policies', () => {
+  it('every table created in the migrations has RLS enabled and at least a select policy', () => {
     const dir = path.join(root, 'supabase/migrations');
     const all = readdirSync(dir).map((f) => readFileSync(path.join(dir, f), 'utf8')).join('\n');
     const tables = [...all.matchAll(/create table public\.(\w+)/g)].map((m) => m[1]).sort();
-    const rlsBlock = /foreach t in array array\[([\s\S]*?)\]/.exec(all)![1];
-    const rlsTables = [...rlsBlock.matchAll(/'(\w+)'/g)].map((m) => m[1]).sort();
-    expect(rlsTables).toEqual(tables);
+    const viaLoop = [...all.matchAll(/foreach t in array array\[([\s\S]*?)\]/g)].flatMap((b) => [...b[1].matchAll(/'(\w+)'/g)].map((m) => m[1]));
+    const direct = [...all.matchAll(/alter table public\.(\w+) enable row level security/g)].map((m) => m[1]);
+    const rls = new Set([...viaLoop, ...direct]);
+    expect(tables.filter((t) => !rls.has(t))).toEqual([]);
+    // Tables with hand-written policies must name a select policy; loop tables get the four owner policies.
+    const loopSet = new Set(viaLoop);
+    for (const t of tables.filter((x) => !loopSet.has(x))) {
+      expect(all, t).toMatch(new RegExp(`create policy \\w+ on public\\.${t}\\s+for (?:select|all)`));
+    }
     for (const op of ['select', 'insert', 'update', 'delete']) expect(all).toContain(`for ${op} to authenticated`);
   });
 

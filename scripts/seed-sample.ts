@@ -27,25 +27,30 @@ if (!url || !key || !email || !password) {
 }
 
 // Monthly totals (S$) for months −3, −2, −1.
+// Keyed by the categories' system_key, so it works for new accounts and for accounts whose older
+// category names were tagged by ensure_user_setup().
 const SAMPLE: Record<string, [number, number, number]> = {
-  Food: [310, 285.5, 298.4],
-  Transport: [62.3, 58.1, 71.0],
-  'School Related': [40, 12.5, 25],
-  'Shopping & Lifestyle': [85, 120.9, 64.2],
-  Bills: [48, 48, 48],
-  Entertainment: [30, 17.98, 22.5],
+  food: [310, 285.5, 298.4],
+  transport: [62.3, 58.1, 71.0],
+  education: [40, 12.5, 25],
+  shopping: [85, 120.9, 64.2],
+  bills: [48, 48, 48],
+  entertainment: [30, 17.98, 22.5],
 };
 
 const sb = createClient(url, key, { auth: { persistSession: false } });
 const { data: auth, error } = await sb.auth.signInWithPassword({ email, password });
 if (error || !auth.user) throw new Error(`Sign-in failed: ${error?.message}`);
-await sb.rpc('ensure_default_categories');
-const { data: cats } = await sb.from('categories').select('id,name');
-const byName = new Map((cats ?? []).map((c) => [c.name as string, c.id as string]));
+const setup = await sb.rpc('ensure_user_setup');
+if (setup.error) throw new Error(setup.error.message);
+const { data: cats } = await sb.from('categories').select('id,system_key').eq('user_id', auth.user.id).not('system_key', 'is', null);
+const byKey = new Map((cats ?? []).map((c) => [c.system_key as string, c.id as string]));
+const missing = Object.keys(SAMPLE).filter((k) => !byKey.has(k));
+if (missing.length) throw new Error(`Missing default categories: ${missing.join(', ')}`);
 
 const current = currentMonthSG();
 const rows = Object.entries(SAMPLE).flatMap(([name, amounts]) =>
-  amounts.map((amount, i) => ({ month: monthStart(addMonths(current, i - 3)), category_id: byName.get(name)!, amount, note: 'sample data' })),
+  amounts.map((amount, i) => ({ month: monthStart(addMonths(current, i - 3)), category_id: byKey.get(name)!, amount, note: 'sample data' })),
 );
 const ins = await sb.from('manual_entries').upsert(rows, { onConflict: 'user_id,month,category_id' });
 if (ins.error) throw new Error(ins.error.message);

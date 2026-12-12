@@ -11,3 +11,4 @@ public/pdf.worker.min.mjs
 private/
 *.statement.pdf
 test-results/
+public/ocr/

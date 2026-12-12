@@ -1,10 +1,9 @@
 'use client';
 
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
-import { formatSGD } from '@/lib/money';
 import type { CategoryRow } from '@/lib/summary';
 
-export function SpendingPie({ rows }: { rows: CategoryRow[] }) {
+export function SpendingPie({ rows, fmt }: { rows: Pick<CategoryRow, 'name' | 'spent' | 'color'>[]; fmt: (c: number) => string }) {
   const slices = rows.filter((r) => r.spent > 0).map((r) => ({ name: r.name, value: r.spent, color: r.color }));
   const total = slices.reduce((n, s) => n + s.value, 0);
   if (slices.length === 0) {
@@ -12,7 +11,7 @@ export function SpendingPie({ rows }: { rows: CategoryRow[] }) {
   }
   return (
     <div>
-      <div className="chart-box" role="img" aria-label={`Spending by category: ${slices.map((s) => `${s.name} ${formatSGD(s.value)}`).join(', ')}`}>
+      <div className="chart-box" role="img" aria-label={`Spending by category: ${slices.map((s) => `${s.name} ${fmt(s.value)}`).join(', ')}`}>
         <ResponsiveContainer width="100%" height="100%">
           <PieChart>
             <Pie data={slices} dataKey="value" nameKey="name" innerRadius="52%" outerRadius="85%" paddingAngle={1.5} stroke="var(--surface)" strokeWidth={2} isAnimationActive={false}>
@@ -20,7 +19,7 @@ export function SpendingPie({ rows }: { rows: CategoryRow[] }) {
                 <Cell key={s.name} fill={s.color} />
               ))}
             </Pie>
-            <Tooltip formatter={(v: number, name: string) => [`${formatSGD(v)} (${Math.round((v / total) * 100)}%)`, name]} />
+            <Tooltip formatter={(v: number, name: string) => [`${fmt(v)} (${Math.round((v / total) * 100)}%)`, name]} />
           </PieChart>
         </ResponsiveContainer>
       </div>

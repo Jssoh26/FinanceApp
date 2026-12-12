@@ -30,7 +30,7 @@ export const MAX_BYTES = 15 * 1024 * 1024;
 
 export async function extractPdfPages(pdfjs: PdfJsLike, data: Uint8Array): Promise<PdfPage[]> {
   if (data.byteLength > MAX_BYTES) {
-    throw new StatementError('invalid_pdf', 'This file is larger than 15 MB. OCBC e-statements are much smaller — check the file.');
+    throw new StatementError('invalid_pdf', 'This file is larger than 15 MB. Statements are usually much smaller — check that this is the right file.');
   }
   // PDF.js transfers (detaches) the buffer it is given, so pass a copy.
   const copy = data.slice();

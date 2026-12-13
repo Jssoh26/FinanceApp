@@ -110,7 +110,9 @@ function TransactionsInner() {
       )}
 
       <div className="card">
-        <div className="grid grid-auto" style={{ gap: 10 }}>
+        {/* 300px columns: wide enough for the period + month pair on one line, so it never wraps
+            and stretches the other filters in its row. */}
+        <div className="grid" style={{ gap: 10, gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 300px), 1fr))' }}>
           <div className="input-group" style={{ gridColumn: '1 / -1' }}>
             <input type="search" placeholder="Search description, merchant or note" aria-label="Search transactions" value={query} onChange={(e) => setQuery(e.target.value)} style={{ paddingLeft: 40 }} />
             <span style={{ position: 'absolute', left: 12, top: 13, color: 'var(--muted)' }} aria-hidden="true">

@@ -23,7 +23,7 @@ export function SpendingPie({ rows, fmt }: { rows: Pick<CategoryRow, 'name' | 's
           </PieChart>
         </ResponsiveContainer>
       </div>
-      <ul style={{ listStyle: 'none', padding: 0, margin: '8px 0 0', display: 'grid', gap: 4, gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))' }}>
+      <ul style={{ listStyle: 'none', padding: 0, margin: '8px 0 0', display: 'grid', gap: 4, gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 170px), 1fr))' }}>
         {slices.map((s) => (
           <li key={s.name} className="row small" style={{ flexWrap: 'nowrap' }}>
             <span className="swatch" style={{ background: s.color }} aria-hidden />

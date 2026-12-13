@@ -117,13 +117,13 @@ function TransactionsInner() {
               <Icon name="search" size={18} />
             </span>
           </div>
-          <div className="row nowrap">
+          <div className="row">
             <select aria-label="Period" value={scope} onChange={(e) => setScope(e.target.value as 'month' | 'all')} style={{ flex: '0 0 auto', width: 'auto' }}>
               <option value="month">Month</option>
               <option value="all">All loaded</option>
             </select>
             {scope === 'month' && (
-              <select aria-label="Month" value={month} onChange={(e) => setMonth(e.target.value)}>
+              <select aria-label="Month" value={month} onChange={(e) => setMonth(e.target.value)} style={{ flex: '1 1 11.5em' }}>
                 {[...new Set(months)].sort().reverse().map((m) => (
                   <option key={m} value={m}>
                     {monthLabel(m)}

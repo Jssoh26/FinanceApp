@@ -548,6 +548,31 @@ input[type='range'] {
   min-height: 0;
   accent-color: var(--primary);
 }
+/* Long option text ends in an ellipsis instead of being cut mid-letter, and the native arrow
+   sits a little closer to the edge so typical values ("SGD — Singapore Dollar") fit a
+   two-column field. */
+select {
+  padding-right: 8px;
+  text-overflow: ellipsis;
+}
+/* Native date/month/time controls. WebKit (iPhone/iPad Safari) gives them an intrinsic
+   width and ignores box-sizing while the native appearance is on, so they spill out of
+   narrow fields; without it they size like every other input. Chromium and Firefox keep
+   their picker icons. */
+input[type='date'],
+input[type='month'],
+input[type='week'],
+input[type='time'],
+input[type='datetime-local'] {
+  -webkit-appearance: none;
+  appearance: none;
+  max-width: 100%;
+}
+/* iOS centres the value; keep it aligned with every other field. */
+input::-webkit-date-and-time-value {
+  text-align: left;
+  margin: 0;
+}
 .checkbox {
   display: flex;
   gap: 10px;
@@ -911,12 +936,17 @@ button.block,
   min-width: 0;
   max-width: 100%;
 }
+/* Widths (not flex-basis) so the pair's intrinsic width is right and they sit side by side
+   wherever both fit, each wide enough for the longest value ("September 2026", plus the
+   picker icon); on narrow screens they wrap and fill the row. */
 .month-select select {
-  flex: 1 1 170px;
+  flex: 1 1 auto;
+  width: 11.5em;
   min-width: 0;
 }
 .month-select input[type='month'] {
-  flex: 0 1 150px;
+  flex: 1 1 auto;
+  width: 12.75em;
   min-width: 0;
 }
 .alert.error {
@@ -1113,6 +1143,14 @@ button.block,
   -webkit-overflow-scrolling: touch;
   max-width: 100%;
   border-radius: 12px;
+  /* On narrow screens wide tables scroll sideways inside their card. A soft shadow on the
+     edge with more columns hidden says so (on phones the budget target inputs start off to
+     the right); the "local" covers hide it once the table is scrolled to that end. */
+  background:
+    linear-gradient(to right, var(--surface) 30%, transparent) left / 28px 100% no-repeat local,
+    linear-gradient(to left, var(--surface) 30%, transparent) right / 28px 100% no-repeat local,
+    radial-gradient(farthest-side at 0 50%, color-mix(in srgb, var(--text) 16%, transparent), transparent) left / 12px 100% no-repeat scroll,
+    radial-gradient(farthest-side at 100% 50%, color-mix(in srgb, var(--text) 16%, transparent), transparent) right / 12px 100% no-repeat scroll;
 }
 table {
   width: 100%;
@@ -1440,15 +1478,27 @@ tfoot td {
   gap: 4px;
   overflow-y: auto;
   overflow-x: hidden;
-  transition: width var(--dur) var(--ease);
+  transition:
+    width var(--dur) var(--ease),
+    margin-right var(--dur) var(--ease);
   z-index: 20;
 }
 .sidebar .brand-row {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 4px 6px 14px;
   min-height: 52px;
+  /* The sidebar scrolls, so its items may shrink; the explicit min-height would let this row be
+     squashed below its content when collapsed (logo above toggle), pushing the toggle under the
+     Add button so it could no longer be clicked. */
+  flex: none;
+  /* keep the logo and the collapse/expand toggle in reach when the links are scrolled */
+  position: sticky;
+  top: -16px;
+  margin: -16px -12px 0;
+  padding: 20px 18px 14px;
+  background: var(--surface);
+  z-index: 1;
 }
 .brand-link {
   display: flex;
@@ -1526,21 +1576,36 @@ tfoot td {
   padding-top: 8px;
   border-top: 1px solid var(--border);
 }
-.sidebar.collapsed {
-  width: var(--sidebar-w-collapsed);
-}
-.sidebar.collapsed .label,
-.sidebar.collapsed .nav-group-title,
-.sidebar.collapsed .brand-text,
-.sidebar.collapsed .count {
-  display: none;
-}
-.sidebar.collapsed .nav-item {
-  justify-content: center;
-  padding: 9px;
-}
-.sidebar.collapsed .brand-row {
-  flex-direction: column;
+/* Narrow sidebar: the desktop collapsed state, and the tablet rail (below). Labels stay available
+   to screen readers; the toggle sits under the logo. */
+@media (min-width: 1024px) {
+  .sidebar.collapsed {
+    width: var(--sidebar-w-collapsed);
+  }
+  .sidebar.collapsed .label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .sidebar.collapsed .nav-group-title,
+  .sidebar.collapsed .brand-text,
+  .sidebar.collapsed .count {
+    display: none;
+  }
+  .sidebar.collapsed .nav-item {
+    justify-content: center;
+    padding: 9px;
+  }
+  .sidebar.collapsed .brand-row {
+    flex-direction: column;
+    padding: 20px 0 14px;
+  }
+  .sidebar.collapsed .brand-link {
+    flex: none;
+  }
 }
 .main-col {
   flex: 1;
@@ -1566,19 +1631,38 @@ tfoot td {
 
 /* tablet: icon rail */
 @media (min-width: 768px) and (max-width: 1023px) {
-  .sidebar {
+  .sidebar:not(.rail-open) {
     width: var(--sidebar-w-collapsed);
   }
-  .sidebar .label,
-  .sidebar .nav-group-title,
-  .sidebar .brand-text,
-  .sidebar .count,
-  .sidebar .collapse-btn {
+  .sidebar:not(.rail-open) .label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .sidebar:not(.rail-open) .nav-group-title,
+  .sidebar:not(.rail-open) .brand-text,
+  .sidebar:not(.rail-open) .count {
     display: none;
   }
-  .sidebar .nav-item {
+  .sidebar:not(.rail-open) .nav-item {
     justify-content: center;
     padding: 9px;
+  }
+  .sidebar:not(.rail-open) .brand-row {
+    flex-direction: column;
+    padding: 20px 0 14px;
+  }
+  .sidebar:not(.rail-open) .brand-link {
+    flex: none;
+  }
+  /* expanded on a tablet: full width over the page, so the content doesn't jump */
+  .sidebar.rail-open {
+    width: var(--sidebar-w);
+    margin-right: calc(var(--sidebar-w-collapsed) - var(--sidebar-w));
+    box-shadow: var(--shadow-lg);
   }
   .container {
     padding: 20px 20px 48px;

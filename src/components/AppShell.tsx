@@ -2,10 +2,10 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { afterSignOutPath, signOutTo, supabaseBrowser } from '@/lib/supabase/client';
 import { Icon } from './Icon';
-import { Logo } from './brand';
+import { Logo, MascotPreference } from './brand';
 import { Sheet } from './ui';
 import { useFinance } from './FinanceProvider';
 import { useNotifications } from './hooks';
@@ -82,6 +82,9 @@ function isActive(path: string, href: string) {
   return path === base || path.startsWith(`${base}/`);
 }
 
+/** Must match the tablet icon-rail breakpoint in globals.css. */
+const RAIL_QUERY = '(min-width: 768px) and (max-width: 1023px)';
+
 // Full page load afterwards: drops all in-memory financial data from this tab.
 const signOut = () => signOutTo('/login');
 
@@ -92,6 +95,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const notes = useNotifications();
   const unread = notes.filter((n) => !n.read).length;
   const [collapsed, setCollapsed] = useState(false);
+  // Tablets show an icon rail; railOpen expands it over the page until the next navigation.
+  const [rail, setRail] = useState(false);
+  const [railOpen, setRailOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
 
   useEffect(() => {
@@ -107,9 +113,40 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return () => sub.subscription.unsubscribe();
   }, []);
 
-  useEffect(() => setAddOpen(false), [path]);
+  useEffect(() => {
+    const mq = window.matchMedia(RAIL_QUERY);
+    const sync = () => setRail(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
 
-  const toggleCollapsed = () => {
+  useEffect(() => {
+    setAddOpen(false);
+    setRailOpen(false);
+  }, [path]);
+
+  // The expanded rail sits over the page: Escape or a tap/click outside it closes it.
+  const sidebarRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!railOpen) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setRailOpen(false);
+    const onPointer = (e: PointerEvent) => {
+      if (sidebarRef.current && !sidebarRef.current.contains(e.target as Node)) setRailOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    document.addEventListener('pointerdown', onPointer);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      document.removeEventListener('pointerdown', onPointer);
+    };
+  }, [railOpen]);
+
+  // Labels are hidden in the desktop collapsed state and in the closed tablet rail.
+  const narrow = rail ? !railOpen : collapsed;
+
+  const toggleSidebar = () => {
+    if (rail) return setRailOpen((o) => !o);
     setCollapsed((c) => {
       try {
         localStorage.setItem('stashit-sidebar', c ? 'open' : 'collapsed');
@@ -125,13 +162,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="app-shell">
       <BrowserNotifier enabled={!!data.profile.notification_prefs?.browser} notes={notes} />
-      <aside className={`sidebar${collapsed ? ' collapsed' : ''}`} aria-label="Main navigation">
+      <aside ref={sidebarRef} className={`sidebar${collapsed ? ' collapsed' : ''}${railOpen ? ' rail-open' : ''}`} aria-label="Main navigation">
         <div className="brand-row">
-          <Link href="/home" className="brand-link" aria-label="StashIt home">
+          <Link href="/home" className="brand-link" aria-label="StashIt home" onClick={() => setRailOpen(false)}>
             <Logo size={34} />
           </Link>
-          <button className="icon-btn collapse-btn" onClick={toggleCollapsed} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} aria-expanded={!collapsed}>
-            <Icon name={collapsed ? 'panel-left-open' : 'panel-left-close'} size={18} />
+          <button className="icon-btn collapse-btn" onClick={toggleSidebar} aria-label={narrow ? 'Expand sidebar' : 'Collapse sidebar'} aria-expanded={!narrow}>
+            <Icon name={narrow ? 'panel-left-open' : 'panel-left-close'} size={18} />
           </button>
         </div>
         <button className="block" onClick={() => setAddOpen(true)} style={{ marginBottom: 12 }} aria-label="Add money data">
@@ -143,7 +180,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <div className="nav-group" key={g.title}>
               <div className="nav-group-title">{g.title}</div>
               {g.items.map((i) => (
-                <Link key={i.href} href={i.href} className="nav-item" aria-current={isActive(path, i.href) ? 'page' : undefined} title={collapsed ? i.label : undefined}>
+                <Link key={i.href} href={i.href} className="nav-item" aria-current={isActive(path, i.href) ? 'page' : undefined} title={narrow ? i.label : undefined} onClick={() => setRailOpen(false)}>
                   <Icon name={i.icon} size={19} />
                   <span className="label">{i.label}</span>
                   {i.href === '/notifications' && unread > 0 && <span className="count">{unread > 9 ? '9+' : unread}</span>}
@@ -153,11 +190,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           ))}
         </nav>
         <div className="sidebar-foot">
-          <Link href="/profile" className="nav-item" aria-current={isActive(path, '/profile') ? 'page' : undefined} title={collapsed ? name : undefined}>
+          <Link href="/profile" className="nav-item" aria-current={isActive(path, '/profile') ? 'page' : undefined} title={narrow ? name : undefined} onClick={() => setRailOpen(false)}>
             <Icon name="user" size={19} />
             <span className="label truncate">{name}</span>
           </Link>
-          <button className="nav-item ghost" style={{ justifyContent: collapsed ? 'center' : 'flex-start', fontWeight: 600 }} onClick={signOut}>
+          <button className="nav-item ghost" style={{ justifyContent: narrow ? 'center' : 'flex-start', fontWeight: 600 }} onClick={signOut} title={narrow ? 'Sign out' : undefined}>
             <Icon name="log-out" size={19} />
             <span className="label">Sign out</span>
           </button>
@@ -166,7 +203,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       <div className="main-col">
         <header className="mobile-topbar">
-          <Link href="/home" className="brand-link" aria-label="StashIt home">
+          <Link href="/home" className="brand-link" aria-label="StashIt home" onClick={() => setRailOpen(false)}>
             <Logo size={30} />
           </Link>
           <Link href="/assistant" className="icon-btn button ghost" aria-label="Ask Hazel">
@@ -180,7 +217,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </Link>
         </header>
         <main id="main" className="container" tabIndex={-1}>
-          {children}
+          <MascotPreference enabled={data.profile.mascot_enabled}>{children}</MascotPreference>
         </main>
       </div>
 

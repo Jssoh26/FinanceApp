@@ -110,20 +110,22 @@ function TransactionsInner() {
       )}
 
       <div className="card">
-        <div className="grid grid-auto" style={{ gap: 10 }}>
+        {/* 300px columns: wide enough for the period + month pair on one line, so it never wraps
+            and stretches the other filters in its row. */}
+        <div className="grid" style={{ gap: 10, gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 300px), 1fr))' }}>
           <div className="input-group" style={{ gridColumn: '1 / -1' }}>
             <input type="search" placeholder="Search description, merchant or note" aria-label="Search transactions" value={query} onChange={(e) => setQuery(e.target.value)} style={{ paddingLeft: 40 }} />
             <span style={{ position: 'absolute', left: 12, top: 13, color: 'var(--muted)' }} aria-hidden="true">
               <Icon name="search" size={18} />
             </span>
           </div>
-          <div className="row nowrap">
+          <div className="row">
             <select aria-label="Period" value={scope} onChange={(e) => setScope(e.target.value as 'month' | 'all')} style={{ flex: '0 0 auto', width: 'auto' }}>
               <option value="month">Month</option>
               <option value="all">All loaded</option>
             </select>
             {scope === 'month' && (
-              <select aria-label="Month" value={month} onChange={(e) => setMonth(e.target.value)}>
+              <select aria-label="Month" value={month} onChange={(e) => setMonth(e.target.value)} style={{ flex: '1 1 11.5em' }}>
                 {[...new Set(months)].sort().reverse().map((m) => (
                   <option key={m} value={m}>
                     {monthLabel(m)}

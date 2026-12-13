@@ -83,7 +83,7 @@ export default function ManualPage() {
 
       <form className="card" onSubmit={onSubmit}>
         <h2>{editing ? 'Edit monthly total' : 'Add a monthly total'}</h2>
-        <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))' }}>
+        <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))' }}>
           <div className="field">
             <label htmlFor="month">Month</label>
             <input id="month" type="month" required value={month} onChange={(e) => setMonth(e.target.value)} />

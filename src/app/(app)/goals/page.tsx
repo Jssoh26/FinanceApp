@@ -31,6 +31,7 @@ export default function GoalsPage() {
   const [picking, setPicking] = useState(false);
   const [view, setView] = useState<View>('active');
   const [party, setParty] = useState(0);
+  const [cheer, setCheer] = useState('');
   const [newFlag, clearNew] = useQueryFlag('new');
   const [contribFlag, clearContrib] = useQueryFlag('contribute');
 
@@ -43,6 +44,7 @@ export default function GoalsPage() {
   );
   const active = goals.filter((x) => x.goal.status === 'active' || x.goal.status === 'paused');
   const done = goals.filter((x) => x.goal.status === 'completed');
+  const behind = active.filter((x) => x.goal.status === 'active' && x.p.onTrack === false && x.p.remaining > 0);
   const shown = view === 'active' ? active : view === 'done' ? done : goals;
 
   useEffect(() => {
@@ -66,7 +68,7 @@ export default function GoalsPage() {
 
   return (
     <>
-      <Confetti fire={party} />
+      <Confetti fire={party} cheer={cheer} />
       <PageHead
         title="Goals"
         subtitle="Save towards what matters, one deposit at a time."
@@ -140,6 +142,7 @@ export default function GoalsPage() {
                   onClaim={async () => {
                     try {
                       await updateRow('goals', { id: goal.id }, { reward_claimed_at: new Date().toISOString() });
+                      setCheer('Enjoy your reward!');
                       setParty((n) => n + 1);
                       toast(`Enjoy it: ${goal.reward_title}`, 'ok');
                       await reload();
@@ -152,7 +155,13 @@ export default function GoalsPage() {
             </div>
           )}
           <div style={{ marginTop: 16 }}>
-            <MascotTip mood="thinking">Projected dates are estimates from your planned contributions, or your last 90 days of deposits when there&apos;s no plan. Goal deposits don&apos;t count as spending.</MascotTip>
+            {behind.length > 0 ? (
+              <MascotTip mood="encourage">
+                <strong>{behind.length === 1 ? `${behind[0].goal.name} is` : `${behind.length} goals are`} a little behind the target date.</strong> Small, regular top-ups add up — and moving a date when life changes is planning, not failing. Projected dates use your planned contributions, or your last 90 days of deposits.
+              </MascotTip>
+            ) : (
+              <MascotTip mood="thinking">Projected dates are estimates from your planned contributions, or your last 90 days of deposits when there&apos;s no plan. Goal deposits don&apos;t count as spending.</MascotTip>
+            )}
           </div>
         </>
       )}
@@ -162,6 +171,7 @@ export default function GoalsPage() {
         goal={contributeTo}
         onClose={() => setContributeTo(null)}
         onReached={() => {
+          setCheer('Goal reached!');
           setParty((n) => n + 1);
         }}
       />

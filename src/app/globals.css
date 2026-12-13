@@ -548,6 +548,31 @@ input[type='range'] {
   min-height: 0;
   accent-color: var(--primary);
 }
+/* Long option text ends in an ellipsis instead of being cut mid-letter, and the native arrow
+   sits a little closer to the edge so typical values ("SGD — Singapore Dollar") fit a
+   two-column field. */
+select {
+  padding-right: 8px;
+  text-overflow: ellipsis;
+}
+/* Native date/month/time controls. WebKit (iPhone/iPad Safari) gives them an intrinsic
+   width and ignores box-sizing while the native appearance is on, so they spill out of
+   narrow fields; without it they size like every other input. Chromium and Firefox keep
+   their picker icons. */
+input[type='date'],
+input[type='month'],
+input[type='week'],
+input[type='time'],
+input[type='datetime-local'] {
+  -webkit-appearance: none;
+  appearance: none;
+  max-width: 100%;
+}
+/* iOS centres the value; keep it aligned with every other field. */
+input::-webkit-date-and-time-value {
+  text-align: left;
+  margin: 0;
+}
 .checkbox {
   display: flex;
   gap: 10px;
@@ -725,6 +750,49 @@ button.block,
   font-size: 0.88rem;
   box-shadow: none;
 }
+.segmented.fill {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  width: 100%;
+}
+.segmented.fill button {
+  padding: 6px 4px;
+  min-height: 42px;
+  white-space: nowrap;
+}
+.segmented.wrap {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
+  width: 100%;
+  max-width: 520px;
+  overflow: visible;
+}
+/* Phones: segmented controls span the width like native ones, so every option is visible without
+   a hidden sideways scroll (it still scrolls if a long list truly can't fit). */
+@media (max-width: 480px) {
+  .segmented:not(.wrap):not(.fill) {
+    display: flex;
+    width: 100%;
+  }
+  .segmented:not(.wrap):not(.fill) button {
+    flex: 1 0 auto;
+    padding: 6px 8px;
+  }
+}
+@media (max-width: 480px) {
+  /* six or more choices (e.g. Today … All time) don't fit one row on a phone: two even rows */
+  .segmented:not(.wrap):not(.fill):has(> :nth-child(6)) {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 340px) {
+  .segmented:not(.wrap):not(.fill) button {
+    padding: 6px 5px;
+    font-size: 0.84rem;
+  }
+}
 .segmented button[aria-pressed='true'],
 .segmented button[aria-selected='true'] {
   background: var(--surface);
@@ -805,6 +873,21 @@ button.block,
   background: var(--primary-soft);
   color: var(--text);
 }
+.suggest-row {
+  margin-top: 8px;
+  align-items: center;
+}
+.choice.small {
+  min-height: 36px;
+  padding: 6px 12px;
+  font-size: 0.85rem;
+}
+.receipt-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 0;
+}
 .choice-card {
   display: flex;
   flex-direction: column;
@@ -853,12 +936,17 @@ button.block,
   min-width: 0;
   max-width: 100%;
 }
+/* Widths (not flex-basis) so the pair's intrinsic width is right and they sit side by side
+   wherever both fit, each wide enough for the longest value ("September 2026", plus the
+   picker icon); on narrow screens they wrap and fill the row. */
 .month-select select {
-  flex: 1 1 170px;
+  flex: 1 1 auto;
+  width: 11.5em;
   min-width: 0;
 }
 .month-select input[type='month'] {
-  flex: 0 1 150px;
+  flex: 1 1 auto;
+  width: 12.75em;
   min-width: 0;
 }
 .alert.error {
@@ -1055,6 +1143,14 @@ button.block,
   -webkit-overflow-scrolling: touch;
   max-width: 100%;
   border-radius: 12px;
+  /* On narrow screens wide tables scroll sideways inside their card. A soft shadow on the
+     edge with more columns hidden says so (on phones the budget target inputs start off to
+     the right); the "local" covers hide it once the table is scrolled to that end. */
+  background:
+    linear-gradient(to right, var(--surface) 30%, transparent) left / 28px 100% no-repeat local,
+    linear-gradient(to left, var(--surface) 30%, transparent) right / 28px 100% no-repeat local,
+    radial-gradient(farthest-side at 0 50%, color-mix(in srgb, var(--text) 16%, transparent), transparent) left / 12px 100% no-repeat scroll,
+    radial-gradient(farthest-side at 100% 50%, color-mix(in srgb, var(--text) 16%, transparent), transparent) right / 12px 100% no-repeat scroll;
 }
 table {
   width: 100%;
@@ -1382,15 +1478,27 @@ tfoot td {
   gap: 4px;
   overflow-y: auto;
   overflow-x: hidden;
-  transition: width var(--dur) var(--ease);
+  transition:
+    width var(--dur) var(--ease),
+    margin-right var(--dur) var(--ease);
   z-index: 20;
 }
 .sidebar .brand-row {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 4px 6px 14px;
   min-height: 52px;
+  /* The sidebar scrolls, so its items may shrink; the explicit min-height would let this row be
+     squashed below its content when collapsed (logo above toggle), pushing the toggle under the
+     Add button so it could no longer be clicked. */
+  flex: none;
+  /* keep the logo and the collapse/expand toggle in reach when the links are scrolled */
+  position: sticky;
+  top: -16px;
+  margin: -16px -12px 0;
+  padding: 20px 18px 14px;
+  background: var(--surface);
+  z-index: 1;
 }
 .brand-link {
   display: flex;
@@ -1468,21 +1576,36 @@ tfoot td {
   padding-top: 8px;
   border-top: 1px solid var(--border);
 }
-.sidebar.collapsed {
-  width: var(--sidebar-w-collapsed);
-}
-.sidebar.collapsed .label,
-.sidebar.collapsed .nav-group-title,
-.sidebar.collapsed .brand-text,
-.sidebar.collapsed .count {
-  display: none;
-}
-.sidebar.collapsed .nav-item {
-  justify-content: center;
-  padding: 9px;
-}
-.sidebar.collapsed .brand-row {
-  flex-direction: column;
+/* Narrow sidebar: the desktop collapsed state, and the tablet rail (below). Labels stay available
+   to screen readers; the toggle sits under the logo. */
+@media (min-width: 1024px) {
+  .sidebar.collapsed {
+    width: var(--sidebar-w-collapsed);
+  }
+  .sidebar.collapsed .label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .sidebar.collapsed .nav-group-title,
+  .sidebar.collapsed .brand-text,
+  .sidebar.collapsed .count {
+    display: none;
+  }
+  .sidebar.collapsed .nav-item {
+    justify-content: center;
+    padding: 9px;
+  }
+  .sidebar.collapsed .brand-row {
+    flex-direction: column;
+    padding: 20px 0 14px;
+  }
+  .sidebar.collapsed .brand-link {
+    flex: none;
+  }
 }
 .main-col {
   flex: 1;
@@ -1508,19 +1631,38 @@ tfoot td {
 
 /* tablet: icon rail */
 @media (min-width: 768px) and (max-width: 1023px) {
-  .sidebar {
+  .sidebar:not(.rail-open) {
     width: var(--sidebar-w-collapsed);
   }
-  .sidebar .label,
-  .sidebar .nav-group-title,
-  .sidebar .brand-text,
-  .sidebar .count,
-  .sidebar .collapse-btn {
+  .sidebar:not(.rail-open) .label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .sidebar:not(.rail-open) .nav-group-title,
+  .sidebar:not(.rail-open) .brand-text,
+  .sidebar:not(.rail-open) .count {
     display: none;
   }
-  .sidebar .nav-item {
+  .sidebar:not(.rail-open) .nav-item {
     justify-content: center;
     padding: 9px;
+  }
+  .sidebar:not(.rail-open) .brand-row {
+    flex-direction: column;
+    padding: 20px 0 14px;
+  }
+  .sidebar:not(.rail-open) .brand-link {
+    flex: none;
+  }
+  /* expanded on a tablet: full width over the page, so the content doesn't jump */
+  .sidebar.rail-open {
+    width: var(--sidebar-w);
+    margin-right: calc(var(--sidebar-w-collapsed) - var(--sidebar-w));
+    box-shadow: var(--shadow-lg);
   }
   .container {
     padding: 20px 20px 48px;
@@ -1777,12 +1919,98 @@ tfoot td {
 .onboard-foot {
   position: sticky;
   bottom: 0;
-  background: linear-gradient(to top, var(--bg) 70%, transparent);
+  z-index: 5;
+  background: linear-gradient(to top, var(--bg) 75%, transparent);
   padding: 16px 0 calc(16px + env(safe-area-inset-bottom));
   display: flex;
+  align-items: center;
   gap: 8px;
-  justify-content: space-between;
-  flex-wrap: wrap;
+}
+.onboard-foot .foot-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  min-width: 0;
+}
+.onboard-foot button {
+  min-height: 48px;
+  white-space: nowrap;
+}
+.onboard-foot .foot-short {
+  display: none;
+}
+/* Phones: one row, icon-only Back, short "Skip", and Continue takes the remaining width. */
+@media (max-width: 480px) {
+  .onboard-foot .foot-back {
+    width: 48px;
+    padding: 0;
+    flex: none;
+  }
+  .onboard-foot .foot-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .onboard-foot .foot-long {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .onboard-foot .foot-short {
+    display: inline;
+  }
+  .onboard-foot .foot-actions {
+    flex: 1;
+  }
+  .onboard-foot .foot-next {
+    flex: 1;
+  }
+}
+/* Spending-level list (onboarding "Your lifestyle"): label above a full-width control on phones,
+   side by side once there is room. */
+.level-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.level-row {
+  display: grid;
+  gap: 8px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+}
+.level-row:first-child {
+  padding-top: 0;
+}
+.level-row:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+.level-label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 600;
+  min-width: 0;
+}
+.level-label .stat-icon {
+  width: 32px;
+  height: 32px;
+  flex: none;
+}
+@media (min-width: 600px) {
+  .level-row {
+    grid-template-columns: minmax(0, 1fr) minmax(260px, 300px);
+    align-items: center;
+    gap: 16px;
+  }
 }
 
 /* ==========================================================================================
@@ -1801,22 +2029,313 @@ tfoot td {
   box-shadow: var(--shadow);
   min-width: 0;
 }
-.mascot-wiggle {
-  animation: wiggle 2.4s ease-in-out infinite;
-  transform-origin: 50% 90%;
+/* Hazel (components/Mascot.tsx). Only transform and opacity animate; origins are in the
+   drawing's 120x120 units. Every animation ends on the mood's resting pose, so the global
+   reduced-motion rules below leave a sensible still picture. */
+.mascot {
+  flex: none;
+  display: inline-block;
+  vertical-align: middle;
+  overflow: visible;
+  -webkit-tap-highlight-color: transparent;
 }
-@keyframes wiggle {
+.mascot[data-off] *,
+.mascot[data-off] {
+  animation-play-state: paused !important;
+}
+.m-live .m-tail {
+  transform-origin: 60px 104px;
+  animation: m-tail 5.2s ease-in-out infinite;
+}
+.m-live .m-body {
+  transform-origin: 50px 110px;
+  animation: m-breathe 3.8s ease-in-out infinite;
+}
+.m-live .m-upper {
+  animation: m-rise 3.8s ease-in-out infinite;
+}
+.m-live .m-eyes {
+  transform-origin: 50px 48px;
+  animation: m-blink 5.6s ease-in-out infinite;
+}
+.m-live.mood-calm .m-body,
+.m-live.mood-calm .m-upper {
+  animation-duration: 5.4s;
+}
+.m-live.mood-calm .m-eyes {
+  animation: none;
+}
+/* greeting: a small hop, then three waves */
+.m-live.mood-wave .m-hopper {
+  transform-origin: 50px 111px;
+  animation: m-hop 0.6s cubic-bezier(0.3, 0.7, 0.4, 1) 1;
+}
+.m-live.mood-wave .m-wave {
+  transform-origin: 66px 85px;
+  animation: m-wave 0.8s ease-in-out 0.45s 3;
+}
+/* celebration: three hops with twinkling sparkles and waving arms */
+.m-live.mood-cheer .m-hopper {
+  transform-origin: 50px 111px;
+  animation: m-hop 0.7s cubic-bezier(0.3, 0.7, 0.4, 1) 3;
+}
+.m-live.mood-cheer .m-arm-l {
+  transform-origin: 34px 85px;
+  animation: m-cheer-l 0.7s ease-in-out 3;
+}
+.m-live.mood-cheer .m-arm-r {
+  transform-origin: 66px 85px;
+  animation: m-cheer-r 0.7s ease-in-out 3;
+}
+.m-live.mood-cheer .m-spark {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: m-twinkle 1.2s ease-in-out 4;
+}
+.m-live.mood-cheer .m-spark:nth-child(2) {
+  animation-delay: 0.3s;
+}
+.m-live.mood-cheer .m-spark:nth-child(3) {
+  animation-delay: 0.6s;
+}
+.m-live.mood-cheer .m-spark:nth-child(4) {
+  animation-delay: 0.9s;
+}
+/* thinking: thought dots pulse and the eyes drift while something is being worked out */
+.m-live.mood-thinking .m-dot {
+  animation: m-dot 1.5s ease-in-out 3;
+}
+.m-live.m-busy.mood-thinking .m-dot,
+.m-live.m-busy.mood-thinking .m-look {
+  animation-iteration-count: infinite;
+}
+.m-live.mood-thinking .m-dot:nth-child(2) {
+  animation-delay: 0.25s;
+}
+.m-live.mood-thinking .m-dot:nth-child(3) {
+  animation-delay: 0.5s;
+}
+.m-live.mood-thinking .m-look {
+  animation: m-look 4s ease-in-out 1;
+}
+/* encouragement: two kind nods, the acorn lifts and a heart floats in */
+.m-live.mood-encourage .m-head {
+  transform-origin: 50px 74px;
+  animation: m-nod 1.1s ease-in-out 2;
+}
+.m-live.mood-encourage .m-lift {
+  transform-origin: 66px 85px;
+  animation: m-lift 0.9s cubic-bezier(0.3, 0.7, 0.4, 1) 1 both;
+}
+.m-live.mood-encourage .m-heart {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: m-float-in 1.1s ease-out 0.4s 1 both;
+}
+/* hover (pointer devices) and tap: a quick hop and an ear flick */
+@media (hover: hover) {
+  .m-live:hover .m-hopper {
+    transform-origin: 50px 111px;
+    animation: m-hop 0.55s cubic-bezier(0.3, 0.7, 0.4, 1) 1;
+  }
+  .m-live:hover .m-ear-l {
+    transform-origin: 36px 38px;
+    animation: m-ear-l 0.5s ease-in-out 1;
+  }
+  .m-live:hover .m-ear-r {
+    transform-origin: 64px 38px;
+    animation: m-ear-r 0.5s ease-in-out 1;
+  }
+}
+.m-live .m-hopper.m-poke {
+  transform-origin: 50px 111px;
+  animation: m-hop 0.55s cubic-bezier(0.3, 0.7, 0.4, 1) 1;
+}
+@keyframes m-tail {
   0%,
-  86%,
   100% {
     transform: rotate(0);
   }
-  90% {
-    transform: rotate(-6deg);
+  50% {
+    transform: rotate(-4deg);
+  }
+}
+@keyframes m-breathe {
+  0%,
+  100% {
+    transform: scale(1, 1);
+  }
+  50% {
+    transform: scale(1.015, 1.035);
+  }
+}
+@keyframes m-rise {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-1px);
+  }
+}
+@keyframes m-blink {
+  0%,
+  92%,
+  100% {
+    transform: scaleY(1);
   }
   95% {
-    transform: rotate(6deg);
+    transform: scaleY(0.1);
   }
+}
+@keyframes m-hop {
+  0%,
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+  18% {
+    transform: translateY(0) scale(1.05, 0.93);
+  }
+  50% {
+    transform: translateY(-9px) scale(0.97, 1.04);
+  }
+  80% {
+    transform: translateY(0) scale(1.03, 0.97);
+  }
+}
+@keyframes m-wave {
+  0%,
+  100% {
+    transform: rotate(0);
+  }
+  30% {
+    transform: rotate(16deg);
+  }
+  70% {
+    transform: rotate(-12deg);
+  }
+}
+@keyframes m-cheer-l {
+  0%,
+  100% {
+    transform: rotate(0);
+  }
+  50% {
+    transform: rotate(10deg);
+  }
+}
+@keyframes m-cheer-r {
+  0%,
+  100% {
+    transform: rotate(0);
+  }
+  50% {
+    transform: rotate(-10deg);
+  }
+}
+@keyframes m-twinkle {
+  0%,
+  100% {
+    transform: scale(1) rotate(0);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(0.45) rotate(25deg);
+    opacity: 0.5;
+  }
+}
+@keyframes m-dot {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  45% {
+    opacity: 0.25;
+  }
+}
+@keyframes m-look {
+  0%,
+  100% {
+    transform: translate(0, 0);
+  }
+  30%,
+  55% {
+    transform: translate(-1.6px, -1.4px);
+  }
+}
+@keyframes m-nod {
+  0%,
+  100% {
+    transform: rotate(0);
+  }
+  30% {
+    transform: rotate(4deg) translateY(1px);
+  }
+  65% {
+    transform: rotate(-2deg);
+  }
+}
+@keyframes m-lift {
+  from {
+    transform: rotate(28deg);
+  }
+  to {
+    transform: rotate(0);
+  }
+}
+@keyframes m-float-in {
+  from {
+    transform: translateY(10px) scale(0.5);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+}
+@keyframes m-ear-l {
+  0%,
+  100% {
+    transform: rotate(0);
+  }
+  40% {
+    transform: rotate(-10deg);
+  }
+}
+@keyframes m-ear-r {
+  0%,
+  100% {
+    transform: rotate(0);
+  }
+  40% {
+    transform: rotate(10deg);
+  }
+}
+.confetti-cheer {
+  position: absolute;
+  left: 50%;
+  bottom: calc(96px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 32px);
+  animation: cheer-in 0.35s ease-out both;
+}
+@keyframes cheer-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 16px);
+  }
+}
+.confetti-cheer .bubble {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px 16px 16px 4px;
+  padding: 8px 14px;
+  box-shadow: var(--shadow);
+  font-weight: 700;
+  white-space: nowrap;
 }
 .confetti {
   position: fixed;

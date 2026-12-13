@@ -1,5 +1,6 @@
 'use client';
 
+import { PAYMENT_METHODS } from '@/lib/labels';
 import { useEffect, useState } from 'react';
 import { useFinance } from './FinanceProvider';
 import { CategoryPicker, defaultCategoryFor, kindFilter, MoneyInput } from './inputs';
@@ -9,7 +10,6 @@ import { currencies } from '@/lib/locale';
 import { KIND_LABELS, TXN_KINDS, type Transaction, type TxnKind } from '@/lib/types';
 import type { Cents } from '@/lib/money';
 
-const PAYMENT_METHODS = ['Card', 'Cash', 'PayNow', 'Bank transfer', 'E-wallet', 'GIRO', 'Other'];
 
 /** Add or edit one transaction. Saved rows keep their own currency; totals convert for display. */
 export function TransactionDrawer({ open, onClose, txn, defaults }: { open: boolean; onClose: () => void; txn?: Transaction | null; defaults?: Partial<Transaction> }) {
@@ -167,10 +167,10 @@ export function TransactionDrawer({ open, onClose, txn, defaults }: { open: bool
           <div className="field">
             <label htmlFor="tx-method">Paid with</label>
             <select id="tx-method" value={method} onChange={(e) => setMethod(e.target.value)}>
-              <option value="">—</option>
-              {[...new Set([...PAYMENT_METHODS, ...(method ? [method] : [])])].map((m) => (
-                <option key={m} value={m}>
-                  {m}
+              <option value="">Not recorded</option>
+              {PAYMENT_METHODS.map((m) => (
+                <option key={m.value} value={m.value}>
+                  {m.label}
                 </option>
               ))}
             </select>

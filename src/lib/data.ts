@@ -10,6 +10,7 @@
 import { supabaseBrowser } from './supabase/client';
 import { toCentsOrNull, fromCents, type Cents } from './money';
 import { addMonths, monthOf, monthStart, todayIn } from './dates';
+import { paymentMethodLabel } from './labels';
 import type {
   Account,
   Asset,
@@ -513,6 +514,8 @@ export interface ReceiptPayload {
   kind: 'expense' | 'refund';
   category_id: string | null;
   payment_method: string | null;
+  /** Payment as printed on the receipt ("NETS QR", "Visa"), stored on the receipt row only. */
+  receipt_payment?: string | null;
   note: string | null;
   trip_id: string | null;
   household_id: string | null;
@@ -559,7 +562,7 @@ function receiptMeta(p: ReceiptPayload) {
       tax: d(p.tax),
       discount: d(p.discount),
       total: d(p.amount),
-      payment_method: p.payment_method,
+      payment_method: p.receipt_payment || paymentMethodLabel(p.payment_method),
       ocr_confidence: p.ocr_confidence,
       image_path: p.image_path,
     },

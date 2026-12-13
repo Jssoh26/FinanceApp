@@ -202,6 +202,79 @@ try {
   await toast(pageA, 'Added S$250.00 to Emergency fund');
   check('contribution recorded', true);
 
+  // ------------------------------------------------------------------ receipt scan
+  step('Receipt scan: read on the device, review, save, duplicate guard');
+  {
+    // A synthetic receipt drawn in the browser, photographed sideways. The shop name appears only
+    // in the header; the address, phone, GST number, receipt number and NETS line must not
+    // become the merchant, and the total must be TOTAL, not the subtotal or GST.
+    const [yy, mm, dd] = sgToday.split('-');
+    await pageA.goto(`${BASE}/scan`);
+    const png = await pageA.evaluate((date) => {
+      const lines = [
+        ['TOAST BOX', 30, 'center'], ['Toast Box Pte Ltd', 20, 'center'], ['Blk 3 Temasek Blvd #01-123', 20, 'center'], ['Tel: 6333 1234', 20, 'center'],
+        ['GST Reg No: 201234567K', 20, 'center'], [`Date: ${date}  Time: 12:31`, 20, 'left'], ['Receipt No: 004512', 20, 'left'],
+        ['1 Kaya Toast Set|5.40', 20, 'row'], ['1 Teh C|1.80', 20, 'row'], ['2 Peanut Butter Toast|5.00', 20, 'row'],
+        ['Subtotal|12.20', 20, 'row'], ['GST 9% (incl)|1.01', 20, 'row'], ['TOTAL|12.20', 24, 'row'], ['NETS|12.20', 20, 'row'], ['Thank you! Please come again', 20, 'center'],
+      ];
+      const c = document.createElement('canvas');
+      c.width = 560;
+      c.height = 40 + lines.length * 38;
+      const g = c.getContext('2d');
+      g.fillStyle = '#fff';
+      g.fillRect(0, 0, c.width, c.height);
+      g.fillStyle = '#111';
+      let y = 44;
+      for (const [t, size, align] of lines) {
+        g.font = `${size >= 24 ? 'bold ' : ''}${size}px monospace`;
+        if (align === 'row') {
+          const [a, b] = t.split('|');
+          g.textAlign = 'left';
+          g.fillText(a, 30, y);
+          g.textAlign = 'right';
+          g.fillText(b, 530, y);
+        } else {
+          g.textAlign = align;
+          g.fillText(t, align === 'center' ? 280 : 30, y);
+        }
+        y += 38;
+      }
+      const o = document.createElement('canvas');
+      o.width = c.height;
+      o.height = c.width;
+      const h = o.getContext('2d');
+      h.translate(o.width / 2, o.height / 2);
+      h.rotate(Math.PI / 2);
+      h.drawImage(c, -c.width / 2, -c.height / 2);
+      return o.toDataURL('image/png').split(',')[1];
+    }, `${dd}/${mm}/${yy}`);
+    const receiptFile = { name: 'receipt.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') };
+    const scan = async () => {
+      await pageA.goto(`${BASE}/scan`);
+      await pageA.setInputFiles('input[type=file]', receiptFile);
+      await pageA.click('button:has-text("Read receipt")');
+      await pageA.waitForSelector('#rc-merchant', { timeout: 120000 });
+    };
+    await scan();
+    check('merchant comes from the receipt header', (await pageA.inputValue('#rc-merchant')) === 'Toast Box', await pageA.inputValue('#rc-merchant'));
+    check('total is the printed TOTAL', /^12\.20?$/.test(await pageA.inputValue('#rc-total')), await pageA.inputValue('#rc-total'));
+    check('NETS is recorded as a debit card payment', (await pageA.inputValue('#rc-pay')) === 'debit_card', await pageA.inputValue('#rc-pay'));
+    check('receipt date is read', (await pageA.inputValue('#rc-date')) === sgToday, await pageA.inputValue('#rc-date'));
+    await pageA.click('button[type=submit]:has-text("Save receipt")');
+    await toast(pageA, 'Receipt saved.');
+    check('receipt saved as a transaction', true);
+    await scan();
+    const save = pageA.locator('button[type=submit]:has-text("Save receipt")');
+    check('the same receipt again is flagged and cannot be saved by accident', (await pageA.locator('text=You may have saved this receipt already.').count()) === 1 && (await save.isDisabled()));
+    if (DB) {
+      const admin = new pg.Client({ connectionString: DB });
+      await admin.connect();
+      const rows = (await admin.query("select t.payment_method, r.payment_method as printed from public.transactions t join public.receipts r on r.transaction_id = t.id join auth.users u on u.id = t.user_id where u.email = $1 and t.merchant = 'Toast Box'", [A.email])).rows;
+      check('one receipt row, payment saved as a valid code with the printed method kept', rows.length === 1 && rows[0].payment_method === 'debit_card' && rows[0].printed === 'NETS', JSON.stringify(rows));
+      await admin.end();
+    }
+  }
+
   // ------------------------------------------------------------------ partner joins by invitation
   step('Partner (B) signs up from the invitation and accepts');
   pageB = await newPage({ width: 390, height: 844 });
@@ -305,9 +378,77 @@ try {
     await admin.end();
   }
 
+  // ------------------------------------------------------------------ sidebar collapse / expand
+  step('Sidebar collapse and expand');
+  {
+    // Is the toggle visible and the element actually hit at its centre (not covered)?
+    const sidebar = () =>
+      pageA.evaluate(() => {
+        const sb = document.querySelector('.sidebar');
+        const btn = sb.querySelector('.collapse-btn');
+        const r = btn.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return {
+          width: Math.round(sb.getBoundingClientRect().width),
+          main: Math.round(document.querySelector('.main, main').getBoundingClientRect().width),
+          cls: sb.className,
+          label: btn.getAttribute('aria-label'),
+          reachable: r.width > 0 && r.top >= 0 && r.bottom <= innerHeight && (hit === btn || btn.contains(hit)),
+          over: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        };
+      });
+    // A short viewport makes the sidebar scroll, which is where the toggle used to get covered.
+    await pageA.setViewportSize({ width: 1280, height: 640 });
+    await pageA.goto(`${BASE}/home`);
+    await pageA.waitForSelector('.sidebar .collapse-btn');
+    let sb = await sidebar();
+    if (sb.cls.includes('collapsed')) {
+      await pageA.click('.sidebar .collapse-btn');
+      await pageA.waitForTimeout(350);
+      sb = await sidebar();
+    }
+    const openWidth = sb.width, openMain = sb.main;
+    let cycles = true;
+    for (let i = 0; i < 3; i++) {
+      await pageA.click('.sidebar .collapse-btn');
+      await pageA.waitForTimeout(350);
+      const c = await sidebar();
+      await pageA.click('.sidebar .collapse-btn', { timeout: 5000 });
+      await pageA.waitForTimeout(350);
+      const o2 = await sidebar();
+      cycles &&= c.cls.includes('collapsed') && c.width < openWidth && c.main > openMain && c.reachable && c.label === 'Expand sidebar' && !o2.cls.includes('collapsed') && o2.width === openWidth && o2.reachable;
+    }
+    check('desktop: sidebar collapses and expands again, 3 times, content widens and narrows', cycles);
+    await pageA.click('.sidebar .collapse-btn');
+    await pageA.click('.sidebar .nav-item[href="/settings"]');
+    await pageA.waitForURL('**/settings');
+    await pageA.reload();
+    await pageA.waitForSelector('.sidebar .collapse-btn');
+    sb = await sidebar();
+    check('desktop: collapsed state survives navigation and reload with the toggle reachable', sb.cls.includes('collapsed') && sb.reachable);
+    await pageA.click('.sidebar .collapse-btn');
+    await pageA.waitForTimeout(350); // width transition
+    sb = await sidebar();
+    check('desktop: expands after reload without sideways scroll', !sb.cls.includes('collapsed') && sb.width === openWidth && sb.over <= 0);
+    // Tablet icon rail: the same toggle expands it over the page and it closes again.
+    await pageA.setViewportSize({ width: 820, height: 1180 });
+    await pageA.goto(`${BASE}/home`);
+    await pageA.waitForSelector('.sidebar .collapse-btn');
+    sb = await sidebar();
+    const railMain = sb.main;
+    await pageA.click('.sidebar .collapse-btn');
+    await pageA.waitForTimeout(350);
+    const railOpen = await sidebar();
+    await pageA.keyboard.press('Escape');
+    await pageA.waitForTimeout(350);
+    const railClosed = await sidebar();
+    check('tablet: rail toggle is reachable, expands over the page and Escape closes it', sb.reachable && railOpen.cls.includes('rail-open') && railOpen.width > sb.width && railOpen.main === railMain && !railClosed.cls.includes('rail-open'));
+    await pageA.setViewportSize({ width: 1280, height: 900 });
+  }
+
   // ------------------------------------------------------------------ responsive sweep
   if (SWEEP) {
-    step('No horizontal scroll at 9 viewports');
+    step('No horizontal scroll or overflowing inputs at 9 viewports');
     const VIEWPORTS = [
       [320, 568],
       [360, 740],
@@ -319,7 +460,7 @@ try {
       [1280, 800],
       [1920, 1080],
     ];
-    const PAGES = ['/home', '/transactions', '/import', '/scan', '/analytics', '/assistant', '/budget', '/dashboard', '/goals', '/trips', '/calendar', '/recurring', '/wealth', '/together', '/rewards', '/notifications', '/profile', '/settings', '/settings/account', '/settings/preferences', '/settings/appearance', '/settings/notifications', '/settings/categories', '/settings/currency', '/settings/privacy', '/data'];
+    const PAGES = ['/home', '/transactions', '/import', '/scan', '/manual', '/analytics', '/assistant', '/budget', '/dashboard', '/goals', '/trips', '/calendar', '/recurring', '/wealth', '/together', '/rewards', '/notifications', '/profile', '/settings', '/settings/account', '/settings/preferences', '/settings/appearance', '/settings/notifications', '/settings/categories', '/settings/currency', '/settings/privacy', '/data'];
     const problems = [];
     for (const [w, h] of VIEWPORTS) {
       await pageA.setViewportSize({ width: w, height: h });
@@ -339,6 +480,37 @@ try {
           return { over, culprit: culprit ? `${culprit.tagName.toLowerCase()}.${[...culprit.classList].join('.')}` : '?' };
         });
         if (r.over > 0) problems.push(`${p} @${w}px +${r.over}px (${r.culprit})`);
+        // Form controls stay inside their card (or inside a sideways-scrolling table), and
+        // date/month/time pickers are wide enough to show their whole value.
+        const bad = await pageA.evaluate(() => {
+          const out = [];
+          const sel = 'input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=file]):not([type=hidden]), select, textarea';
+          for (const el of document.querySelectorAll(sel)) {
+            const r = el.getBoundingClientRect();
+            if (!r.width || !r.height || el.closest('[aria-hidden="true"]')) continue;
+            const name = el.id || el.getAttribute('aria-label') || el.type;
+            const scroller = el.closest('.table-wrap');
+            const box = scroller && scroller.scrollWidth > scroller.clientWidth ? null : el.closest('.card');
+            if (box) {
+              const b = box.getBoundingClientRect();
+              if (r.left < b.left - 1 || r.right > b.right + 1) out.push(`${name} overflows its card`);
+            } else if (scroller) {
+              const left = scroller.getBoundingClientRect().left - scroller.scrollLeft;
+              if (r.left < left - 1 || r.right > left + scroller.scrollWidth + 1) out.push(`${name} outside its table`);
+            }
+            if (/^(date|month|time|datetime-local)$/.test(el.type)) {
+              const c = el.cloneNode(true);
+              c.removeAttribute('id');
+              c.style.cssText = 'position:absolute;visibility:hidden;left:-9999px;width:auto;min-width:0;max-width:none;field-sizing:content';
+              document.body.appendChild(c);
+              const need = c.getBoundingClientRect().width;
+              c.remove();
+              if (need > r.width + 1) out.push(`${name} clips its value (${Math.round(r.width)}px < ${Math.round(need)}px)`);
+            }
+          }
+          return out;
+        });
+        for (const b of bad) problems.push(`${p} @${w}px ${b}`);
       }
       if (w === 390 || w === 1280) {
         await pageA.goto(`${BASE}/home`);
@@ -346,7 +518,7 @@ try {
         await pageA.screenshot({ path: path.join(out, `home-${w}.png`), fullPage: true });
       }
     }
-    check(`no horizontal page scroll on ${PAGES.length} pages × ${VIEWPORTS.length} viewports`, problems.length === 0, `\n    ${problems.join('\n    ')}`);
+    check(`no horizontal page scroll or overflowing/clipped inputs on ${PAGES.length} pages × ${VIEWPORTS.length} viewports`, problems.length === 0, `\n    ${problems.join('\n    ')}`);
     await pageA.setViewportSize({ width: 1280, height: 900 });
   }
 

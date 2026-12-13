@@ -39,7 +39,23 @@ export function captureFrame(video: HTMLVideoElement): HTMLCanvasElement {
  * Draw the source with the given rotation, crop and (optionally) contrast enhancement,
  * scaled so the longest side is at most `maxSide` pixels.
  */
-export function renderAdjusted(src: ImageSource, adj: Adjustments, maxSide: number): HTMLCanvasElement {
+/**
+ * Scale for text recognition. Small text needs enough pixels (a cropped screenshot is upscaled),
+ * huge photos are reduced, and long receipts keep their width rather than shrinking to fit the
+ * longest side, so the print stays readable.
+ */
+export function ocrScale(w: number, h: number): number {
+  let scale = 1;
+  if (w < 1100) scale = Math.min(2.5, 1300 / w);
+  else if (w > 1800) scale = 1800 / w;
+  const maxH = 8000;
+  const maxPixels = 12_000_000;
+  if (h * scale > maxH) scale = maxH / h;
+  if (w * h * scale * scale > maxPixels) scale = Math.sqrt(maxPixels / (w * h));
+  return scale;
+}
+
+export function renderAdjusted(src: ImageSource, adj: Adjustments, maxSide: number | 'ocr'): HTMLCanvasElement {
   const { w, h } = dims(src);
   const turned = adj.rotation === 90 || adj.rotation === 270;
   const rw = turned ? h : w;
@@ -49,7 +65,7 @@ export function renderAdjusted(src: ImageSource, adj: Adjustments, maxSide: numb
   const cy = Math.round(rh * clamp(adj.crop.top));
   const cw = Math.max(1, Math.round(rw * (1 - clamp(adj.crop.left) - clamp(adj.crop.right))));
   const ch = Math.max(1, Math.round(rh * (1 - clamp(adj.crop.top) - clamp(adj.crop.bottom))));
-  const scale = Math.min(1, maxSide / Math.max(cw, ch));
+  const scale = maxSide === 'ocr' ? ocrScale(cw, ch) : Math.min(1, maxSide / Math.max(cw, ch));
 
   // 1. rotate at full size
   const rot = document.createElement('canvas');
@@ -78,7 +94,15 @@ export function renderAdjusted(src: ImageSource, adj: Adjustments, maxSide: numb
 export function enhanceInPlace(canvas: HTMLCanvasElement): void {
   const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
   const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
-  const d = img.data;
+  enhancePixels(img.data);
+  ctx.putImageData(img, 0, 0);
+}
+
+/**
+ * The pixel work behind enhanceInPlace, on RGBA data. (Local shadow flattening was tried here and
+ * made recognition worse on real receipt photos: it amplified paper texture and the background.)
+ */
+export function enhancePixels(d: Uint8ClampedArray): void {
   const hist = new Uint32Array(256);
   for (let i = 0; i < d.length; i += 4) {
     const y = Math.round(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]);
@@ -95,7 +119,6 @@ export function enhanceInPlace(canvas: HTMLCanvasElement): void {
     const v = Math.max(0, Math.min(255, Math.round(((d[i] - lo) * 255) / span)));
     d[i] = d[i + 1] = d[i + 2] = v;
   }
-  ctx.putImageData(img, 0, 0);
 }
 
 /** JPEG blob for optional storage, kept under the bucket's 5 MB limit. */

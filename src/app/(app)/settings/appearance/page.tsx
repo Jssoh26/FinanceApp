@@ -40,6 +40,7 @@ export default function AppearancePage() {
         <div className="field">
           <span className="field-label">Theme</span>
           <Segmented
+            wrap
             label="Theme"
             value={theme}
             onChange={(t) => {
@@ -74,6 +75,7 @@ export default function AppearancePage() {
         <div className="field">
           <span className="field-label">Animation</span>
           <Segmented
+            wrap
             label="Animation"
             value={motion}
             onChange={(m) => {

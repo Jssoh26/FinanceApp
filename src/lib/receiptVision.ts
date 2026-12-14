@@ -282,10 +282,22 @@ function components(m: Uint8Array, w: number, h: number): { label: Int32Array; s
       n++;
       const x = p % w;
       const y = (p - x) / w;
-      if (x > 0 && m[p - 1] && label[p - 1] < 0) (label[p - 1] = id), (stack[sp++] = p - 1);
-      if (x < w - 1 && m[p + 1] && label[p + 1] < 0) (label[p + 1] = id), (stack[sp++] = p + 1);
-      if (y > 0 && m[p - w] && label[p - w] < 0) (label[p - w] = id), (stack[sp++] = p - w);
-      if (y < h - 1 && m[p + w] && label[p + w] < 0) (label[p + w] = id), (stack[sp++] = p + w);
+      if (x > 0 && m[p - 1] && label[p - 1] < 0) {
+        label[p - 1] = id;
+        stack[sp++] = p - 1;
+      }
+      if (x < w - 1 && m[p + 1] && label[p + 1] < 0) {
+        label[p + 1] = id;
+        stack[sp++] = p + 1;
+      }
+      if (y > 0 && m[p - w] && label[p - w] < 0) {
+        label[p - w] = id;
+        stack[sp++] = p - w;
+      }
+      if (y < h - 1 && m[p + w] && label[p + w] < 0) {
+        label[p + w] = id;
+        stack[sp++] = p + w;
+      }
     }
     sizes.set(id, n);
     id++;

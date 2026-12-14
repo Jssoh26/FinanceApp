@@ -10,6 +10,9 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+/** Results go to stdout (lint allows only warn/error on console). */
+const out = (line = '') => process.stdout.write(`${line}\n`);
+
 const [benchDir, resultsPath, ...rest] = process.argv.slice(2);
 const showFails = rest.includes('--fails');
 const jsonOut = rest.includes('--json') ? rest[rest.indexOf('--json') + 1] : null;
@@ -147,23 +150,23 @@ function line(name, s) {
   const n = s.n - s.errors;
   return `| ${name} | ${s.n} | ${pct(s.merchant.correct, n)} (${s.merchant.wrong} wrong) | ${pct(s.total.correct, n)} (${s.total.wrong} wrong) | ${pct(s.date, n)} | ${pct(s.currency, n)} | ${pct(s.tax[0], s.tax[1])} | ${pct(s.category, n)} | ${pct(s.payment[0], s.payment[1])} | ${(s.itemRecall * 100).toFixed(0)}% / ${(s.itemPrecision * 100).toFixed(0)}% | ${s.msMedian} |`;
 }
-console.log(`Run: ${run.entry}  (${run.ranAt}, external requests: ${run.external.length})\n`);
-console.log('| set | n | merchant | final amount | date | currency | tax | category | payment | items R/P | median ms |');
-console.log('|---|---|---|---|---|---|---|---|---|---|---|');
-console.log(line('all', all));
-for (const v of variants) console.log(line(v, byVariant[v]));
+out(`Run: ${run.entry}  (${run.ranAt}, external requests: ${run.external.length})\n`);
+out('| set | n | merchant | final amount | date | currency | tax | category | payment | items R/P | median ms |');
+out('|---|---|---|---|---|---|---|---|---|---|---|');
+out(line('all', all));
+for (const v of variants) out(line(v, byVariant[v]));
 const c = all.calibration;
-console.log('\nCalibration (all images):');
+out('\nCalibration (all images):');
 for (const f of ['merchant', 'total', 'date']) {
-  console.log(`  ${f}: filled without asking ${c[f].autoFilled}, of which wrong ${c[f].confidentWrong} (${pct(c[f].confidentWrong, c[f].autoFilled)}); wrong values flagged for checking ${c[f].wrongFlagged}/${c[f].wrong}`);
+  out(`  ${f}: filled without asking ${c[f].autoFilled}, of which wrong ${c[f].confidentWrong} (${pct(c[f].confidentWrong, c[f].autoFilled)}); wrong values flagged for checking ${c[f].wrongFlagged}/${c[f].wrong}`);
 }
-console.log(`  subtotal ${pct(...all.subtotal)}, service ${pct(...all.service)}, discount ${pct(...all.discount)}, refund flag ${pct(...all.refund)}, errors ${all.errors}`);
+out(`  subtotal ${pct(...all.subtotal)}, service ${pct(...all.service)}, discount ${pct(...all.discount)}, refund flag ${pct(...all.refund)}, errors ${all.errors}`);
 
 if (showFails) {
-  console.log('\nFailures:');
+  out('\nFailures:');
   for (const r of rows) {
     if (r.error) {
-      console.log(`  ${r.id}__${r.variant}: ERROR ${r.error}`);
+      out(`  ${r.id}__${r.variant}: ERROR ${r.error}`);
       continue;
     }
     const bad = [];
@@ -174,7 +177,7 @@ if (showFails) {
     if (!r.category) bad.push(`cat ${r.got.category}≠${r.want.category}`);
     if (r.tax === false) bad.push(`tax ${r.got.tax}≠${r.want.tax}`);
     if (r.payment === false) bad.push(`pay ${r.got.payment}≠${r.want.payment}`);
-    if (bad.length) console.log(`  ${r.id}__${r.variant}: ${bad.join('; ')}`);
+    if (bad.length) out(`  ${r.id}__${r.variant}: ${bad.join('; ')}`);
   }
 }
 if (jsonOut) writeFileSync(jsonOut, JSON.stringify({ all, byVariant, rows }, null, 1));

@@ -41,7 +41,7 @@ function vote<T>(readings: ParsedReceipt[], get: (r: ParsedReceipt) => T | null,
 const score = (v: Vote<unknown>) => v.best + 0.08 * (v.n - 1);
 
 /** Confidence for a voted field: agreement raises it, a strong different reading lowers it. */
-function agreed<T>(ranked: Vote<T>[], readings: number): { confidence: number; disputed: boolean } {
+function agreed<T>(ranked: Vote<T>[]): { confidence: number; disputed: boolean } {
   const [top, second] = ranked;
   if (!top) return { confidence: 0, disputed: false };
   let c = Math.min(0.97, top.best + 0.05 * (top.n - 1));
@@ -53,11 +53,10 @@ function agreed<T>(ranked: Vote<T>[], readings: number): { confidence: number; d
 
 export function fuseReadings(readings: ParsedReceipt[]): ParsedReceipt {
   if (readings.length <= 1) return readings[0];
-  const n = readings.length;
 
   // 1. The final amount, and the reading whose figures go with it.
   const totals = vote(readings, (r) => r.total, (r) => r.fields.total.confidence);
-  const totalAgree = agreed(totals, n);
+  const totalAgree = agreed(totals);
   const winners = totals[0]?.from ?? readings.map((_, i) => i);
   const fin = winners
     .map((i) => readings[i])
@@ -69,16 +68,16 @@ export function fuseReadings(readings: ParsedReceipt[]): ParsedReceipt {
 
   // 2. Everything else, voted field by field.
   const merchants = vote(readings, (r) => r.merchant, (r) => r.merchantConfidence, merchantKey);
-  const merchantAgree = agreed(merchants, n);
+  const merchantAgree = agreed(merchants);
   const mReading = merchants[0] ? readings[merchants[0].from.find((i) => readings[i].merchantConfidence === merchants[0].best) ?? merchants[0].from[0]] : fin;
   const dates = vote(readings, (r) => r.date, (r) => r.fields.date.confidence);
-  const dateAgree = agreed(dates, n);
+  const dateAgree = agreed(dates);
   const dReading = dates[0] ? readings[dates[0].from[0]] : fin;
   const currencies = vote(readings, (r) => r.currency, (r) => r.fields.currency.confidence);
-  const curAgree = agreed(currencies, n);
+  const curAgree = agreed(currencies);
   const payments = vote(readings, (r) => r.paymentMethod, (r) => r.fields.payment.confidence);
   const cats = vote(readings, (r) => r.categoryKey, (r) => r.categoryConfidence);
-  const catAgree = agreed(cats, n);
+  const catAgree = agreed(cats);
   const cReading = cats[0] ? readings[cats[0].from[0]] : fin;
 
   const merchant = merchants[0]?.value ?? null;
@@ -103,6 +102,7 @@ export function fuseReadings(readings: ParsedReceipt[]): ParsedReceipt {
     merchantConfidence: merchant ? fields.merchant.confidence : mReading.merchantConfidence,
     merchantSource: mReading.merchantSource,
     merchantAlternatives: [...alternatives.values()].slice(0, 3),
+    merchantEvidence: mReading.merchantEvidence ?? null,
     outlet: fin.outlet ?? readings.find((r) => r.outlet)?.outlet ?? null,
     taxId: fin.taxId ?? readings.find((r) => r.taxId)?.taxId ?? null,
     date: dates[0]?.value ?? null,

@@ -485,7 +485,8 @@ export function identifyMerchant(lines: OcrLine[], known: string[] = [], learned
     for (const c of candidates) if ((c.source === 'header' || c.source === 'phrase') && keySimilarity(ocrFoldKey(c.name), d) >= 0.75) c.score = Math.min(0.95, c.score + 0.2);
   }
 
-  candidates.sort((a, b) => b.score - a.score);
+  // A name the user gave this shop (by correcting an earlier receipt) beats anything read or matched.
+  candidates.sort((a, b) => Number(b.source === 'learned') - Number(a.source === 'learned') || b.score - a.score);
   const top = candidates[0];
   if (!top) return { ...empty, taxId, outlet: findOutlet(header.map((l) => l.text), null) };
 

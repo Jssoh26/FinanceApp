@@ -15,6 +15,9 @@ import { readFileSync, writeFileSync, readdirSync, existsSync, statSync } from '
 import { join, extname, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+/** Results go to stdout (lint allows only warn/error on console). */
+const out = (line = '') => process.stdout.write(`${line}\n`);
+
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../..');
 const require = createRequire(join(root, 'package.json'));
@@ -126,4 +129,4 @@ await browser.close();
 server.close();
 results.sort((a, b) => (a.id + a.variant < b.id + b.variant ? -1 : 1));
 writeFileSync(outFile, JSON.stringify({ entry: entry.replace(root, '.'), today, external, ranAt: new Date().toISOString(), wallMs: Date.now() - started, results }, null, 1));
-console.log(`\n${results.length} images in ${((Date.now() - started) / 1000).toFixed(0)} s → ${outFile}; external requests: ${external.length}`);
+out(`\n${results.length} images in ${((Date.now() - started) / 1000).toFixed(0)} s → ${outFile}; external requests: ${external.length}`);

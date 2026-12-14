@@ -91,6 +91,9 @@ export function itemKind(name: string): string | null {
  * Suggest a category for a receipt.
  * `directoryCategory` is the known chain's category, when the shop is one (see merchantDirectory.ts).
  */
+const MIXED_BASKET = new Set(['groceries', 'shopping', 'healthcare', 'personal_care']);
+const FEE_LINE = /\b(?:fee|charge|deposit|delivery|surcharge|levy|bag)\b/i;
+
 export function inferCategory(input: { merchant: string | null; directoryCategory: string | null; items: string[]; text: string; amounts?: number[] }): CategoryGuess {
   const itemKeys = input.items.map(itemKind);
   const weights = input.amounts && input.amounts.length === input.items.length ? input.amounts.map((a) => Math.max(1, Math.abs(a))) : input.items.map(() => 1);
@@ -113,7 +116,11 @@ export function inferCategory(input: { merchant: string | null; directoryCategor
   // A supermarket sells food, a restaurant sells "food": groceries vs dining is decided by the shop.
   const reconcile = (shop: string, items: string | undefined) => (shop === 'groceries' && items === 'food') || (shop === 'food' && items === 'groceries');
 
-  const withItemKeys = (key: string) => itemKeys.map((k) => (k && k !== key && !reconcile(key, k) ? k : null));
+  // Only shops that sell many kinds of things (supermarkets, pharmacies, department stores) get
+  // per-item categories; popcorn at a cinema or a booking fee belongs to the outing. Fees, charges
+  // and deposits always stay with the purchase.
+  const withItemKeys = (key: string) =>
+    MIXED_BASKET.has(key) ? itemKeys.map((k, i) => (k && k !== key && !reconcile(key, k) && !FEE_LINE.test(input.items[i]) ? k : null)) : itemKeys.map(() => null);
 
   if (input.directoryCategory) {
     const key = input.directoryCategory;

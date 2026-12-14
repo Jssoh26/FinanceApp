@@ -13,17 +13,29 @@ import { fuseReadings } from '@/lib/receiptFuse';
 import { benchOutput } from './benchOutput';
 
 const [ocrPath, outDir, which = 'all'] = process.argv.slice(2);
-const run = JSON.parse(readFileSync(ocrPath, 'utf8'));
+interface CachedPass {
+  kind: string;
+  layout: string;
+  readability: number;
+  ms: number;
+  rows: { text: string; confidence: number; height: number }[];
+}
+interface CachedRun {
+  today: string;
+  results: { id: string; variant: string; out: { passes?: CachedPass[] } }[];
+}
+const run = JSON.parse(readFileSync(ocrPath, 'utf8')) as CachedRun;
 mkdirSync(outDir, { recursive: true });
+const out = (line = '') => process.stdout.write(`${line}\n`);
 // The experiment ran a second "clean/column" pass turned 180° when the first was unreadable: keep the better one.
-const norm = (passes: any[]) =>
+const norm = (passes: CachedPass[]) =>
   passes.length > 1 && passes[0].kind === passes[1].kind && passes[0].layout === passes[1].layout
     ? [passes[0].readability >= passes[1].readability ? passes[0] : passes[1], ...passes.slice(2)]
     : passes;
 for (const r of run.results) if (r.out.passes) r.out.passes = norm(r.out.passes);
-const n = Math.min(...run.results.filter((r: any) => r.out.passes).map((r: any) => r.out.passes.length));
-const parse = (pass: any) => {
-  const rows = pass.rows as { text: string; confidence: number; height: number }[];
+const n = Math.min(...run.results.filter((r) => r.out.passes).map((r) => r.out.passes!.length));
+const parse = (pass: CachedPass) => {
+  const rows = pass.rows;
   return parseReceiptText(rows.map((x) => x.text).join('\n'), { currency: 'SGD', today: run.today, lines: rows.map((x) => ({ text: x.text, confidence: x.confidence, height: x.height })) });
 };
 /** Stop once the amount, shop and date are all sure enough to fill in without asking. */
@@ -34,7 +46,7 @@ if (which.startsWith('fuse:') || which.startsWith('adaptive:')) {
   const results = [];
   let used = 0;
   for (const r of run.results) {
-    const passes = r.out.passes;
+    const passes = r.out.passes ?? [];
     const readings: ParsedReceipt[] = [];
     let ms = 0;
     let fused: ParsedReceipt | null = null;
@@ -52,7 +64,7 @@ if (which.startsWith('fuse:') || which.startsWith('adaptive:')) {
   }
   const file = join(outDir, `replay-${which.replace(/[:,]/g, '_')}.json`);
   writeFileSync(file, JSON.stringify({ entry: 'replay', today: run.today, external: 0, results }));
-  console.log(file, 'average passes', (used / run.results.length).toFixed(2));
+  out(`${file} average passes ${(used / run.results.length).toFixed(2)}`);
   process.exit(0);
 }
 const indices = which === 'all' ? [...Array(n).keys()] : which.split(',').map(Number);
@@ -72,5 +84,5 @@ for (const pi of indices) {
   }
   const file = join(outDir, `replay-${label}-${pi}.json`);
   writeFileSync(file, JSON.stringify({ entry: 'replay', today: run.today, external: 0, results }));
-  console.log(file);
+  out(file);
 }

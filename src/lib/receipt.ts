@@ -55,6 +55,8 @@ export interface ParsedReceipt {
   merchantSource: MerchantSource | null;
   /** Other likely shop names, offered as one-tap corrections. */
   merchantAlternatives: string[];
+  /** The printed line the shop name was read from (remembered when the user corrects the name). */
+  merchantEvidence: string | null;
   /** Branch or outlet printed on the receipt ("Raffles City Outlet"). */
   outlet: string | null;
   /** Tax / company registration number (GST Reg No, UEN, ABN, VAT No) — identifies the shop. */
@@ -525,11 +527,11 @@ function pickTotal(ls: Line[], ctx: { subtotal: Cents | null; service: Cents; fe
   } else if (info.fromPayment) {
     basis = 'payment';
     confidence = rel >= 2 ? 0.8 : 0.66;
-    note = 'No total was printed, so the payment line was used.';
+    note = 'No total line could be read, so the amount on the payment line was used.';
   } else {
     basis = 'computed';
     confidence = rel >= 1 ? 0.6 : 0.45;
-    note = 'No total was printed, so it was added up from the items.';
+    note = 'No total line could be read, so it was added up from the items.';
   }
   if (info.lineConf < 55) confidence = Math.min(confidence, 0.7);
   if (conflict && confidence > 0.7) {
@@ -624,8 +626,8 @@ export function parseReceiptText(text: string, opts: ReceiptOptions): ParsedRece
   let total = pick.total;
   const totalFromPayment = pick.basis === 'payment';
   const totalEstimated = pick.basis === 'computed';
-  if (totalFromPayment) warnings.push('No total was printed, so the amount on the payment line was used. Check it against the receipt.');
-  if (totalEstimated) warnings.push('No total was printed, so it was added up from the items. Check it against the receipt.');
+  if (totalFromPayment) warnings.push('No total line could be read, so the amount on the payment line was used. Check it against the receipt.');
+  if (totalEstimated) warnings.push('No total line could be read, so it was added up from the items. Check it against the receipt.');
   const totalLine = lines.find((l) => l.role === 'total' && l.amt && Math.abs(l.amt.cents) === total);
   const refund = refundReceipt || !!totalLine?.refund || (totalLine?.amt?.negative ?? false);
   if (total != null) total = Math.abs(total);
@@ -731,6 +733,7 @@ export function parseReceiptText(text: string, opts: ReceiptOptions): ParsedRece
     merchantConfidence: guess.confidence,
     merchantSource: guess.source,
     merchantAlternatives: guess.alternatives,
+    merchantEvidence: guess.evidence,
     outlet: guess.outlet,
     taxId: guess.taxId,
     date,

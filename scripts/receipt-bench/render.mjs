@@ -1,17 +1,22 @@
 /**
  * Render the synthetic receipts to clean PNGs (thermal-printer look) and write the ground truth.
- *   node scripts/receipt-bench/render.mjs [outDir]
+ *   node scripts/receipt-bench/render.mjs [outDir] [--set holdout]
  * Then degrade them into photo-like variants with degrade.py.
  */
 import { createRequire } from 'node:module';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { RECEIPTS, checkTruth, money } from './receipts.mjs';
+import { checkTruth, money } from './receipts.mjs';
+
+/** Results go to stdout (lint allows only warn/error on console). */
+const out = (line = '') => process.stdout.write(`${line}\n`);
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 
-const outDir = process.argv[2] ?? '.receipt-bench';
+const outDir = process.argv[2] && !process.argv[2].startsWith('--') ? process.argv[2] : '.receipt-bench';
+const set = process.argv.includes('--set') ? process.argv[process.argv.indexOf('--set') + 1] : 'receipts';
+const { RECEIPTS } = await import(set === 'holdout' ? './holdout.mjs' : './receipts.mjs');
 mkdirSync(join(outDir, 'clean'), { recursive: true });
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -88,4 +93,4 @@ for (const r of RECEIPTS) {
 }
 writeFileSync(join(outDir, 'truth.json'), JSON.stringify(truth, null, 1));
 await browser.close();
-console.log(`rendered ${RECEIPTS.length} receipts to ${outDir}/clean`);
+out(`rendered ${RECEIPTS.length} receipts to ${outDir}/clean`);

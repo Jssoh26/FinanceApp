@@ -273,6 +273,22 @@ try {
       check('one receipt row, payment saved as a valid code with the printed method kept', rows.length === 1 && rows[0].payment_method === 'debit_card' && rows[0].printed === 'NETS', JSON.stringify(rows));
       await admin.end();
     }
+    // Correcting the shop name teaches the scanner (for this user only).
+    await pageA.fill('#rc-merchant', 'Toast Box Raffles');
+    await pageA.click('button[type=submit]:has-text("Save receipt")');
+    await toast(pageA, 'Receipt saved.');
+    if (DB) {
+      const admin = new pg.Client({ connectionString: DB });
+      await admin.connect();
+      const learned = (await admin.query('select a.kind, a.name from public.merchant_aliases a join auth.users u on u.id = a.user_id where u.email = $1', [A.email])).rows;
+      check('the corrected shop name is remembered for A', learned.length >= 1 && learned.every((r) => r.name === 'Toast Box Raffles'), JSON.stringify(learned));
+      const others = (await admin.query('select count(*)::int n from public.merchant_aliases a join auth.users u on u.id = a.user_id where u.email <> $1', [A.email])).rows[0].n;
+      check('nobody else gets that name', others === 0);
+      await admin.end();
+    }
+    await scan();
+    check('the next scan of that shop uses the corrected name', (await pageA.inputValue('#rc-merchant')) === 'Toast Box Raffles', await pageA.inputValue('#rc-merchant'));
+    check('the review shows how sure the reading is', (await pageA.locator('#rc-conf').count()) === 1 && /%/.test(await pageA.locator('#rc-conf ~ p[role=status]').first().innerText()));
   }
 
   // ------------------------------------------------------------------ partner joins by invitation

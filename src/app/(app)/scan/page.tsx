@@ -9,20 +9,30 @@ import { Mascot, useMascotEnabled } from '@/components/brand';
 import { CategoryPicker, CurrencySelect, MoneyInput, defaultCategoryFor } from '@/components/inputs';
 import { Icon } from '@/components/Icon';
 import { useQueryFlag } from '@/components/useQueryFlag';
-import { readability, recognizeImage, type OcrResult } from '@/lib/ocr';
-import { parseReceiptText, type ParsedReceipt } from '@/lib/receipt';
-import { MERCHANT_SURE } from '@/lib/receiptMerchant';
+import type { ParsedReceipt, ReceiptField } from '@/lib/receipt';
+import { readReceipt, UnreadableReceiptError } from '@/lib/receiptRead';
+import { headerAliasKey, MERCHANT_SURE, type LearnedAlias } from '@/lib/receiptMerchant';
 import { matchKnownName, merchantKey } from '@/lib/merchant';
 import { PAYMENT_METHODS, paymentMethodFromReceipt } from '@/lib/labels';
 import { captureFrame, loadImage, NO_ADJUSTMENTS, renderAdjusted, toJpeg, type Adjustments, type ImageSource } from '@/lib/image';
 import { categorise, type UserRule } from '@/lib/rules';
 import { resolveCategory } from '@/lib/review';
-import { attachReceipt, removeReceiptImage, saveReceipt, uploadReceiptImage, type ReceiptPayload } from '@/lib/data';
+import { attachReceipt, loadMerchantAliases, rememberMerchantAliases, removeReceiptImage, saveReceipt, uploadReceiptImage, type ReceiptPayload } from '@/lib/data';
 import { addDays } from '@/lib/dates';
 import type { Cents } from '@/lib/money';
 import type { Transaction } from '@/lib/types';
 
-type Phase = { name: 'pick' } | { name: 'camera' } | { name: 'adjust' } | { name: 'reading'; progress: number; status: string } | { name: 'review' };
+type Phase = { name: 'pick' } | { name: 'camera' } | { name: 'adjust' } | { name: 'reading'; progress: number; status: string } | { name: 'unreadable'; careful: boolean } | { name: 'review' };
+
+/** How the last reading went, for the review screen. */
+interface ReadInfo {
+  steps: string[];
+  passes: number;
+  careful: boolean;
+}
+
+/** Where the suggested category came from; only a guess from the receipt itself is flagged. */
+type CategorySource = 'rule' | 'history' | 'receipt' | 'keywords' | 'none';
 
 interface ItemDraft {
   key: number;
@@ -30,6 +40,8 @@ interface ItemDraft {
   quantity: number;
   total: Cents | null;
   categoryId: string | null;
+  /** Fees and tips are kept as their own lines so the parts still add up to the total. */
+  lineType?: 'other';
 }
 
 interface Draft {
@@ -49,11 +61,30 @@ interface Draft {
   tax: Cents | null;
   taxLabel: string;
   taxInclusive: boolean;
+  /** Discount on the whole bill (line discounts are already taken off each item). */
   discount: Cents | null;
+  /** Discounts printed under items, recorded on the receipt row only. */
+  lineDiscount: Cents;
   rounding: Cents | null;
 }
 
 let itemKey = 1;
+
+const FIELD_ORDER: ReceiptField[] = ['total', 'merchant', 'date', 'currency', 'tax', 'category', 'items', 'payment'];
+const FIELD_LABEL: Record<ReceiptField, string> = { total: 'total', merchant: 'shop', date: 'date', currency: 'currency', tax: 'tax', category: 'category', items: 'items', payment: 'payment method' };
+const listWords = (xs: string[]) => (xs.length <= 1 ? (xs[0] ?? '') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+
+/** Which reading field a draft field corresponds to (editing it clears its "Check this" flag). */
+const FIELD_OF: Partial<Record<keyof Draft, ReceiptField>> = {
+  merchant: 'merchant',
+  date: 'date',
+  total: 'total',
+  currency: 'currency',
+  tax: 'tax',
+  categoryId: 'category',
+  paymentMethod: 'payment',
+  items: 'items',
+};
 
 export default function ScanPage() {
   const { data, currency, today, fmt, reload } = useFinance();
@@ -69,6 +100,12 @@ export default function ScanPage() {
   const [parsed, setParsed] = useState<ParsedReceipt | null>(null);
   const [ocrConfidence, setOcrConfidence] = useState<number | null>(null);
   const [rawText, setRawText] = useState('');
+  const [readInfo, setReadInfo] = useState<ReadInfo | null>(null);
+  // Fields the user has changed: their "Check this" flag goes away.
+  const [touched, setTouched] = useState<ReadonlySet<ReceiptField>>(new Set());
+  const [categorySource, setCategorySource] = useState<CategorySource>('none');
+  // Shop names this user taught the scanner by correcting earlier receipts (private to them).
+  const [aliases, setAliases] = useState<LearnedAlias[]>([]);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [keepImage, setKeepImage] = useState(data.profile.receipt_retention === 'keep');
   const [saving, setSaving] = useState(false);
@@ -98,6 +135,19 @@ export default function ScanPage() {
     return out;
   }, [data.transactions]);
 
+  useEffect(() => {
+    let live = true;
+    loadMerchantAliases()
+      .then((a) => live && setAliases(a))
+      .catch((e: unknown) => {
+        // Scanning still works without them; say so in the console rather than block the page.
+        console.warn('Learned shop names could not be loaded:', e instanceof Error ? e.message : 'unknown error');
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+
   const writableHouseholds = data.households.filter((h) => data.members.some((m) => m.household_id === h.id && m.user_id === data.userId && (m.role === 'admin' || m.role === 'adult')));
   const trips = data.trips.filter((t) => t.status !== 'cancelled');
 
@@ -108,6 +158,8 @@ export default function ScanPage() {
     setParsed(null);
     setDraft(null);
     setRawText('');
+    setReadInfo(null);
+    setTouched(new Set());
     setError(null);
     setAttachTo('');
     setConfirmDifferent(false);
@@ -130,41 +182,31 @@ export default function ScanPage() {
     }
   }
 
-  async function read() {
+  async function read(careful = false) {
     if (!source) return;
     setError(null);
     setPhase({ name: 'reading', progress: 0, status: 'Preparing' });
     try {
-      let used = adj;
-      let canvas = renderAdjusted(source, used, 'ocr');
-      let result: OcrResult = await recognizeImage(canvas, (f, s) => setPhase({ name: 'reading', progress: f * 0.9, status: s }));
-      // Hardly anything readable: the photo may be sideways or upside down. Try the likely turns once.
-      if (readability(result) < 6) {
-        // A wide picture is most likely turned a quarter; a tall one upside down. Try those first and
-        // stop as soon as one reads clearly.
-        const turns = (canvas.width > canvas.height ? [90, 270, 180] : [180, 90, 270]) as Adjustments['rotation'][];
-        for (const turn of turns) {
-          if (readability(result) >= 12) break;
-          setPhase({ name: 'reading', progress: 0.92, status: 'Trying another angle' });
-          const tryAdj: Adjustments = { ...adj, rotation: ((adj.rotation + turn) % 360) as Adjustments['rotation'] };
-          const c = renderAdjusted(source, tryAdj, 'ocr');
-          const r = await recognizeImage(c);
-          if (readability(r) > readability(result) * 1.5 + 2) {
-            result = r;
-            canvas = c;
-            used = tryAdj;
-          }
-        }
-        if (used !== adj) setAdj(used);
-      }
-      setProcessed(canvas);
-      const p = parseReceiptText(result.text, { currency, today, lines: result.lines, knownMerchants });
-      setRawText(result.text);
-      setOcrConfidence(result.confidence / 100);
-      setParsed(p);
-      setDraft(toDraft(p));
+      const r = await readReceipt(source, adj, {
+        parse: { currency, today, knownMerchants, aliases },
+        careful,
+        onProgress: (p) => setPhase({ name: 'reading', progress: p.fraction, status: p.status }),
+      });
+      setProcessed(r.photo);
+      setRawText(r.text);
+      setOcrConfidence(r.ocrConfidence);
+      setParsed(r.parsed);
+      setReadInfo({ steps: r.steps, passes: r.passes, careful });
+      setTouched(new Set());
+      setAttachTo('');
+      setConfirmDifferent(false);
+      setDraft(toDraft(r.parsed));
       setPhase({ name: 'review' });
     } catch (e) {
+      if (e instanceof UnreadableReceiptError) {
+        setPhase({ name: 'unreadable', careful });
+        return;
+      }
       setError(
         e instanceof Error && e.message === 'ocr-timeout'
           ? 'Reading the receipt took too long. Try cropping it closer, or enter it by hand with Add transaction.'
@@ -174,42 +216,71 @@ export default function ScanPage() {
     }
   }
 
-  /** Category for a merchant: your own rule, then what you chose for this shop before, then keywords. */
-  function categoryFor(merchant: string): string | null {
-    if (!merchant) return defaultCategoryFor('expense', data.categories);
+  /** A top-level category of the user's for a system key ("groceries"), if they still have it. */
+  function categoryByKey(key: string | null | undefined): string | null {
+    if (!key) return null;
+    return data.categories.find((c) => !c.archived && !c.parent_id && c.system_key === key)?.id ?? null;
+  }
+
+  /**
+   * Category for a receipt: your own rule, then what you chose for this shop before, then what the
+   * receipt itself suggests (shop type and items), then keywords in the name.
+   */
+  function categoryFor(merchant: string, p: ParsedReceipt | null): { id: string | null; source: CategorySource } {
+    const fallback = defaultCategoryFor('expense', data.categories);
+    const fromReceipt = p && p.categoryKey && p.categoryKey !== 'other' ? categoryByKey(p.categoryKey) : null;
+    if (!merchant) return fromReceipt ? { id: fromReceipt, source: 'receipt' } : { id: fallback, source: 'none' };
     const rule = categorise({ type: '', description: merchant, direction: 'debit' }, userRules);
-    if (rule.reason?.startsWith('Your rule')) return resolveCategory(rule.category, data.categories) ?? defaultCategoryFor('expense', data.categories);
+    if (rule.reason?.startsWith('Your rule')) {
+      const id = resolveCategory(rule.category, data.categories);
+      if (id) return { id, source: 'rule' };
+    }
     const key = merchantKey(merchant);
     const previous = data.transactions
       .filter((t) => t.kind === 'expense' && t.category_id && t.merchant && merchantKey(t.merchant) === key)
       .sort((a, b) => (a.txn_date < b.txn_date ? 1 : -1))[0];
-    if (previous?.category_id && data.categories.some((c) => c.id === previous.category_id)) return previous.category_id;
-    return resolveCategory(rule.category, data.categories) ?? defaultCategoryFor('expense', data.categories);
+    if (previous?.category_id && data.categories.some((c) => c.id === previous.category_id && !c.archived)) return { id: previous.category_id, source: 'history' };
+    if (fromReceipt) return { id: fromReceipt, source: 'receipt' };
+    const byKeywords = resolveCategory(rule.category, data.categories);
+    return byKeywords ? { id: byKeywords, source: 'keywords' } : { id: fallback, source: 'none' };
   }
 
   function toDraft(p: ParsedReceipt): Draft {
     // Keep the user's own spelling for a shop they have recorded before.
-    const merchant = p.merchant ? (matchKnownName(p.merchant, knownMerchants) ?? p.merchant) : '';
-    const categoryId = categoryFor(merchant);
+    // A name the user taught the scanner is used exactly as they wrote it.
+    const merchant = p.merchant ? (p.merchantSource === 'learned' ? p.merchant : (matchKnownName(p.merchant, knownMerchants) ?? p.merchant)) : '';
+    const category = categoryFor(merchant, p);
+    setCategorySource(category.source);
     const trip = tripParam && data.trips.some((t) => t.id === tripParam) ? tripParam : '';
+    const lineDiscount = p.items.reduce((n, i) => n + (i.discount || 0), 0);
+    const items: ItemDraft[] = p.items.map((i) => {
+      // Mixed baskets: an item that looks like a different kind of spending gets its own category.
+      const own = i.categoryKey ? categoryByKey(i.categoryKey) : null;
+      const name = i.variations?.length ? `${i.name} (${i.variations.join(', ')})` : i.name;
+      return { key: itemKey++, name: name.slice(0, 120), quantity: i.quantity, total: i.total, categoryId: own && own !== category.id ? own : null };
+    });
+    for (const f of p.fees) items.push({ key: itemKey++, name: f.label.slice(0, 120), quantity: 1, total: f.amount, categoryId: null, lineType: 'other' });
+    if (p.tip) items.push({ key: itemKey++, name: 'Tip', quantity: 1, total: p.tip, categoryId: null, lineType: 'other' });
+    const billDiscount = (p.discount ?? 0) - lineDiscount;
     return {
       merchant,
       date: p.date ?? '',
       total: p.total,
       currency: p.currency,
-      kind: 'expense',
-      categoryId,
+      kind: p.refund ? 'refund' : 'expense',
+      categoryId: category.id,
       paymentMethod: paymentMethodFromReceipt(p.paymentMethod),
       note: '',
       tripId: trip,
       householdId: '',
-      items: p.items.map((i) => ({ key: itemKey++, name: i.name.slice(0, 120), quantity: i.quantity, total: i.total, categoryId: null })),
+      items,
       subtotal: p.subtotal,
       serviceCharge: p.serviceCharge,
       tax: p.tax,
       taxLabel: p.taxLabel ?? 'Tax',
       taxInclusive: p.taxInclusive,
-      discount: p.discount,
+      discount: billDiscount > 0 ? billDiscount : null,
+      lineDiscount,
       rounding: p.rounding,
     };
   }
@@ -230,19 +301,52 @@ export default function ScanPage() {
 
   if (phase.name === 'camera') return <CameraView onCancel={() => setPhase({ name: 'pick' })} onCapture={(c) => (setSource(c), setAdj(NO_ADJUSTMENTS), setPhase({ name: 'adjust' }))} onFallback={() => (setPhase({ name: 'pick' }), fileRef.current?.click())} />;
 
-  const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setDraft((d) => (d ? { ...d, [k]: v } : d));
+  const set = <K extends keyof Draft>(k: K, v: Draft[K]) => {
+    const f = FIELD_OF[k];
+    if (f) setTouched((t) => (t.has(f) ? t : new Set(t).add(f)));
+    setDraft((d) => (d ? { ...d, [k]: v } : d));
+  };
   // One-tap corrections when the shop name was hard to read.
   const merchantChoices =
-    parsed && draft && (!parsed.merchant || parsed.merchantConfidence < MERCHANT_SURE)
+    parsed && draft && (!parsed.merchant || parsed.merchantConfidence < MERCHANT_SURE || parsed.needsReview.includes('merchant'))
       ? [...new Set([parsed.merchant, ...parsed.merchantAlternatives].filter((m): m is string => !!m).map((m) => matchKnownName(m, knownMerchants) ?? m))].slice(0, 4)
       : [];
   function pickMerchant(m: string) {
-    setDraft((d) => (d ? { ...d, merchant: m, categoryId: categoryFor(m) } : d));
+    const c = categoryFor(m, parsed);
+    setCategorySource(c.source);
+    setTouched((t) => new Set(t).add('merchant'));
+    setDraft((d) => (d ? { ...d, merchant: m, categoryId: c.id } : d));
   }
+  /** Still worth a look: the reader wasn't sure and the user hasn't changed it yet. */
+  const unsure = (f: ReceiptField): boolean => {
+    if (!parsed || touched.has(f)) return false;
+    if (f === 'category') return categorySource === 'none' || (categorySource === 'receipt' && parsed.needsReview.includes('category'));
+    return parsed.needsReview.includes(f);
+  };
+  const checkBadge = (f: ReceiptField) => (unsure(f) ? <span className="badge warn">Check this</span> : null);
+  const checkNote = (f: ReceiptField) => (unsure(f) ? (parsed?.fields[f].note ?? null) : null);
+  const openFields = parsed ? FIELD_ORDER.filter(unsure) : [];
+  const missing = parsed ? [parsed.total == null && 'the total', !parsed.merchant && 'the shop name', !parsed.date && 'the date'].filter((x): x is string => !!x) : [];
+  // Category and payment method keep their own flag but don't make the reading itself uncertain.
+  const readingOpen = openFields.filter((f) => f !== 'category' && f !== 'payment');
+  const tier: 'high' | 'medium' | 'low' = !parsed ? 'low' : parsed.confidence >= 0.8 && readingOpen.length === 0 ? 'high' : parsed.confidence >= 0.55 && missing.length === 0 ? 'medium' : 'low';
   const itemsTotal = draft ? draft.items.reduce((n, i) => n + (i.total ?? 0), 0) : 0;
   const extras = draft ? (draft.serviceCharge ?? 0) + (draft.taxInclusive ? 0 : (draft.tax ?? 0)) - (draft.discount ?? 0) + (draft.rounding ?? 0) : 0;
   const errors = draft ? validate(draft) : [];
   const blockedAsDuplicate = !!sameReceipt && !attachTo && !confirmDifferent;
+
+  /** What to remember when the user corrected (or confirmed an unsure) shop name. */
+  function aliasesToLearn(d: Draft): LearnedAlias[] {
+    const name = d.merchant.trim();
+    if (!parsed || !name) return [];
+    const changed = merchantKey(name) !== merchantKey(parsed.merchant ?? '');
+    if (!changed && parsed.fields.merchant.level === 'high') return [];
+    const out: LearnedAlias[] = [];
+    if (parsed.taxId) out.push({ kind: 'taxid', key: parsed.taxId, name });
+    const header = parsed.merchantEvidence ? headerAliasKey(parsed.merchantEvidence) : '';
+    if (header.length >= 3) out.push({ kind: 'header', key: header, name });
+    return out;
+  }
 
   async function save() {
     if (!draft || errors.length || saving || blockedAsDuplicate) return;
@@ -257,6 +361,14 @@ export default function ScanPage() {
       const payload = buildPayload(draft, ocrConfidence, parsed, imagePath, parsed?.paymentMethod ?? null);
       if (attachTo) await attachReceipt(attachTo, payload);
       else await saveReceipt(payload);
+      // The receipt is saved; remembering the shop name is a bonus. If it fails, say so, but don't
+      // treat the save as failed.
+      const learn = aliasesToLearn(draft);
+      if (learn.length) {
+        await rememberMerchantAliases(learn)
+          .then((ok) => ok && setAliases((old) => [...learn, ...old.filter((a) => !learn.some((l) => l.kind === a.kind && l.key === a.key))]))
+          .catch((e: unknown) => toast(`Saved, but the shop name couldn't be remembered for next time: ${e instanceof Error ? e.message : 'unknown error'}`, 'error'));
+      }
       await reload();
       toast(attachTo ? 'Receipt added to the existing transaction.' : 'Receipt saved.', 'ok');
       if (tripParam && draft.tripId === tripParam) router.push(`/trips?open=${tripParam}`);
@@ -319,6 +431,36 @@ export default function ScanPage() {
         </div>
       )}
 
+      {phase.name === 'unreadable' && (
+        <div className="card stack" role="alert">
+          <div className="row nowrap" style={{ gap: 14, alignItems: 'center' }}>
+            {hazel && <Mascot size={72} mood="thinking" />}
+            <div className="stack-sm grow" style={{ minWidth: 0 }}>
+              <strong>No receipt text could be read in this photo.</strong>
+              <span className="muted small">
+                Nothing was filled in, so nothing is guessed. This usually means the photo is too dark, blurred or taken from too far away. A photo straight above the receipt, in good light, with the receipt filling most of the frame, reads best.
+              </span>
+            </div>
+          </div>
+          <div className="btn-row">
+            {!phase.careful && (
+              <button type="button" onClick={() => void read(true)}>
+                <Icon name="scan" size={18} /> Read more carefully
+              </button>
+            )}
+            <button type="button" className="secondary" onClick={() => setPhase({ name: 'adjust' })}>
+              Crop or rotate the photo
+            </button>
+            <button type="button" className="secondary" onClick={reset}>
+              Use another photo
+            </button>
+            <Link href="/transactions?add=1" className="button ghost">
+              Enter it by hand
+            </Link>
+          </div>
+        </div>
+      )}
+
       {phase.name === 'review' && draft && parsed && (
         <form
           className="main-aside"
@@ -344,14 +486,9 @@ export default function ScanPage() {
               </h2>
               <div className="grid grid-2">
                 <Field
-                  label={
-                    <>
-                      Shop or merchant{' '}
-                      {parsed.merchant && parsed.merchantConfidence < MERCHANT_SURE && draft.merchant === parsed.merchant && <span className="badge warn">Check this</span>}
-                    </>
-                  }
+                  label={<>Shop or merchant {checkBadge('merchant')}</>}
                   htmlFor="rc-merchant"
-                  hint={knownMerchants.includes(draft.merchant) ? 'Matches a shop you have saved before.' : undefined}
+                  hint={checkNote('merchant') ?? (knownMerchants.includes(draft.merchant) ? 'Matches a shop you have saved before.' : parsed.merchantSource === 'learned' && draft.merchant === parsed.merchant ? 'The name you gave this shop before.' : undefined)}
                 >
                   <input id="rc-merchant" value={draft.merchant} maxLength={120} required placeholder="e.g. KOI Thé" onChange={(e) => set('merchant', e.target.value)} />
                   {merchantChoices.length > 0 && (
@@ -365,19 +502,23 @@ export default function ScanPage() {
                     </div>
                   )}
                 </Field>
-                <Field label="Date" htmlFor="rc-date">
+                <Field label={<>Date {checkBadge('date')}</>} htmlFor="rc-date" hint={checkNote('date')}>
                   <input id="rc-date" type="date" value={draft.date} max={today} required onChange={(e) => set('date', e.target.value)} />
                 </Field>
-                <Field label={`Total${parsed.totalEstimated ? ' (added up — check it)' : ''}`} htmlFor="rc-total">
+                <Field label={<>{`Total${parsed.totalEstimated ? ' (added up)' : ''}`} {checkBadge('total')}</>} htmlFor="rc-total" hint={checkNote('total') ?? (parsed.totalFromPayment ? 'No total was printed; this is the amount paid.' : undefined)}>
                   <MoneyInput id="rc-total" value={draft.total} onChange={(v) => set('total', v)} />
                 </Field>
-                <Field label="Currency" htmlFor="rc-cur">
+                <Field label={<>Currency {checkBadge('currency')}</>} htmlFor="rc-cur" hint={checkNote('currency')}>
                   <CurrencySelect id="rc-cur" value={draft.currency} onChange={(v) => set('currency', v)} />
                 </Field>
-                <Field label="Category" htmlFor="rc-cat">
+                <Field
+                  label={<>Category {checkBadge('category')}</>}
+                  htmlFor="rc-cat"
+                  hint={categorySource === 'rule' ? 'From your rule for this shop.' : categorySource === 'history' ? 'What you chose for this shop before.' : categorySource === 'receipt' ? (parsed.categoryReason ?? undefined) : undefined}
+                >
                   <CategoryPicker id="rc-cat" categories={data.categories} kind="expense" value={draft.categoryId} onChange={(v) => set('categoryId', v)} />
                 </Field>
-                <Field label="Paid with" htmlFor="rc-pay">
+                <Field label={<>Paid with {checkBadge('payment')}</>} htmlFor="rc-pay">
                   <select id="rc-pay" value={draft.paymentMethod} onChange={(e) => set('paymentMethod', e.target.value)}>
                     <option value="">Not recorded</option>
                     {PAYMENT_METHODS.map((m) => (
@@ -388,11 +529,17 @@ export default function ScanPage() {
                   </select>
                 </Field>
               </div>
-              {(parsed.time || parsed.reference || parsed.paymentMethod) && (
+              {(parsed.time || parsed.reference || parsed.paymentMethod || parsed.outlet || parsed.taxId) && (
                 <p className="small muted receipt-facts">
+                  {parsed.outlet && <span>Outlet {parsed.outlet}</span>}
                   {parsed.time && <span>Time on receipt {parsed.time}</span>}
                   {parsed.reference && <span>Receipt no. {parsed.reference}</span>}
-                  {parsed.paymentMethod && <span>Paid by {parsed.paymentMethod}</span>}
+                  {parsed.paymentMethod && (
+                    <span>
+                      Paid by {parsed.payments.length > 1 ? parsed.payments.map((x) => `${x.method} ${fmt(x.amount, draft.currency)}`).join(' + ') : parsed.paymentMethod}
+                    </span>
+                  )}
+                  {parsed.taxId && <span>Reg. no. {parsed.taxId.toUpperCase()}</span>}
                 </p>
               )}
               <Segmented
@@ -438,13 +585,15 @@ export default function ScanPage() {
             <section className="card stack" aria-labelledby="rc-items">
               <div className="row between">
                 <h2 id="rc-items" className="card-title">
-                  Items ({draft.items.length})
+                  Items ({draft.items.length}) {checkBadge('items')}
                 </h2>
                 <button type="button" className="secondary small" onClick={() => set('items', [...draft.items, { key: itemKey++, name: '', quantity: 1, total: null, categoryId: null }])}>
                   <Icon name="plus" size={16} /> Add item
                 </button>
               </div>
               {draft.items.length === 0 && <p className="muted small">No item lines were recognised. You can add them, or save the total on its own.</p>}
+              {checkNote('items') && <p className="small muted">{checkNote('items')}</p>}
+              {draft.items.some((i) => i.categoryId) && <p className="small muted">Some items look like a different kind of spending, so they have their own category. Set them back to “Same as receipt” if not.</p>}
               <ul className="item-list">
                 {draft.items.map((it, idx) => (
                   <li key={it.key} className="item-row">
@@ -471,7 +620,7 @@ export default function ScanPage() {
                 <Field label="Service charge" htmlFor="rc-svc">
                   <MoneyInput id="rc-svc" value={draft.serviceCharge} onChange={(v) => set('serviceCharge', v)} />
                 </Field>
-                <Field label={draft.taxLabel || 'Tax'} htmlFor="rc-tax">
+                <Field label={<>{draft.taxLabel || 'Tax'} {checkBadge('tax')}</>} htmlFor="rc-tax">
                   <MoneyInput id="rc-tax" value={draft.tax} onChange={(v) => set('tax', v)} />
                 </Field>
                 <Field label="Discount on the bill" htmlFor="rc-disc">
@@ -498,12 +647,36 @@ export default function ScanPage() {
 
           <aside className="stack">
             {processed && <ReceiptPreview canvas={processed} />}
-            <section className="card stack-sm">
-              <h2 className="card-title">Confidence</h2>
-              <Progress value={parsed.confidence} max={1} tone={parsed.confidence < 0.6 ? 'warn' : undefined} label="Receipt reading confidence" />
-              <p className="small muted" style={{ margin: 0 }}>
-                {Math.round(parsed.confidence * 100)}% — based on whether a date, shop and printed total were found and the figures add up.
+            <section className="card stack-sm" aria-labelledby="rc-conf">
+              <h2 id="rc-conf" className="card-title">
+                Confidence
+              </h2>
+              <Progress value={parsed.confidence} max={1} tone={tier === 'high' ? undefined : 'warn'} label="Receipt reading confidence" />
+              <p className="small" style={{ margin: 0 }} role="status">
+                {Math.round(parsed.confidence * 100)}% ·{' '}
+                {tier === 'high'
+                  ? openFields.length
+                    ? `Read clearly. Have a quick look at the ${listWords(openFields.map((f) => FIELD_LABEL[f]))} before you save.`
+                    : 'Read clearly. Nothing needs checking, but have a quick look before you save.'
+                  : tier === 'medium'
+                    ? `Mostly clear. Check ${openFields.length === 1 ? 'the field' : `the ${openFields.length} fields`} marked “Check this”: ${listWords(openFields.map((f) => FIELD_LABEL[f]))}.`
+                    : `Hard to read${missing.length ? `: couldn't find ${listWords(missing)}` : ''}. Fill in what's missing from the receipt${readInfo && !readInfo.careful ? ', or read it again more carefully' : ''}. Values that were hard to read are marked “Check this”.`}
               </p>
+              {readInfo && readInfo.steps.length > 0 && (
+                <p className="small muted" style={{ margin: 0 }}>
+                  On this device: {readInfo.steps.join(', ')}.
+                </p>
+              )}
+              <div className="btn-row">
+                {readInfo && !readInfo.careful && tier !== 'high' && (
+                  <button type="button" className="secondary small" onClick={() => void read(true)} title="Reads the photo a few more ways. Replaces the details above.">
+                    Read again more carefully
+                  </button>
+                )}
+                <button type="button" className="ghost small" onClick={() => setPhase({ name: 'adjust' })}>
+                  Crop or rotate the photo
+                </button>
+              </div>
               <details>
                 <summary className="small">Recognised text</summary>
                 <pre className="code-preview">{rawText}</pre>
@@ -588,7 +761,7 @@ function buildPayload(d: Draft, ocrConfidence: number | null, parsed: ParsedRece
     quantity: i.quantity > 0 ? i.quantity : 1,
     unit_price: i.quantity > 1 && i.total != null ? Math.round(i.total / i.quantity) : i.total,
     amount: i.total ?? 0,
-    line_type: (i.total ?? 0) < 0 ? 'discount' : 'item',
+    line_type: i.lineType ?? ((i.total ?? 0) < 0 ? 'discount' : 'item'),
     category_id: i.categoryId,
   }));
   if (d.serviceCharge) items.push({ name: 'Service charge', quantity: 1, unit_price: null, amount: d.serviceCharge, line_type: 'service', category_id: null });
@@ -612,7 +785,8 @@ function buildPayload(d: Draft, ocrConfidence: number | null, parsed: ParsedRece
     household_id: d.householdId || null,
     subtotal: d.subtotal,
     tax: d.tax,
-    discount: d.discount,
+    // Everything taken off: on the bill and under items (items are already net of theirs).
+    discount: (d.discount ?? 0) + d.lineDiscount || null,
     ocr_confidence: confidence,
     image_path: imagePath,
     items,

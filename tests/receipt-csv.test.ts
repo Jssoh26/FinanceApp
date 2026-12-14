@@ -80,7 +80,7 @@ describe('receipt parser', () => {
     const noTotal = parseReceiptText(['KIOSK', '01/02/2026', 'Snack 2.00', 'Drink 1.50'].join('\n'), { currency: 'SGD', today: TODAY });
     expect(noTotal.total).toBe(350);
     expect(noTotal.totalEstimated).toBe(true);
-    expect(noTotal.warnings.some((w) => /No total was printed/.test(w))).toBe(true);
+    expect(noTotal.warnings.some((w) => /No total line could be read/.test(w))).toBe(true);
   });
 
   it('joins an item name with a quantity line below it', () => {

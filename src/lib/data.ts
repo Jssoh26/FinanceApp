@@ -46,6 +46,7 @@ import type {
   WeeklyReview,
 } from './types';
 import type { SavePayload } from './review';
+import type { LearnedAlias } from './receiptMerchant';
 
 export class DataError extends Error {
   constructor(
@@ -454,6 +455,40 @@ export async function addMerchantRules(rules: { pattern: string; kind: TxnKind; 
   if (!rules.length) return;
   const { error } = await supabaseBrowser().from('merchant_rules').upsert(rules, { ignoreDuplicates: true });
   if (error && error.code !== '23505') fail(error);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Shop names learned from receipt corrections (merchant_aliases, owner-only RLS)
+// ---------------------------------------------------------------------------------------------
+
+/** The table is added by migration 20261214000100; until it is applied, learning is just off. */
+const missingTable = (code?: string) => code === '42P01' || code === 'PGRST205' || code === 'PGRST204';
+
+/** What this user taught the scanner before. Empty (not an error) when the feature isn't set up yet. */
+export async function loadMerchantAliases(): Promise<LearnedAlias[]> {
+  const { data, error } = await supabaseBrowser().from('merchant_aliases').select('kind,key,name').order('updated_at', { ascending: false }).limit(500);
+  if (error) {
+    if (missingTable(error.code)) return [];
+    fail(error);
+  }
+  return (data ?? []) as LearnedAlias[];
+}
+
+/**
+ * Remember that this tax number / shop-name line means `name` for this user. Returns false when
+ * the table isn't there yet (the receipt itself is saved either way).
+ */
+export async function rememberMerchantAliases(aliases: LearnedAlias[]): Promise<boolean> {
+  const valid = aliases.filter((a) => a.key.length >= 3 && a.key.length <= 60 && a.name.trim());
+  if (!valid.length) return true;
+  const user = await uid();
+  const rows = valid.map((a) => ({ user_id: user, kind: a.kind, key: a.key, name: a.name.trim().slice(0, 120) }));
+  const { error } = await supabaseBrowser().from('merchant_aliases').upsert(rows, { onConflict: 'user_id,kind,key' });
+  if (error) {
+    if (missingTable(error.code)) return false;
+    fail(error);
+  }
+  return true;
 }
 
 export async function deleteMerchantRule(id: string): Promise<void> {

@@ -103,6 +103,9 @@ const manualA = manA.rows?.[0]?.id;
 check('A upserts month settings', (await as(A, `insert into public.month_category_settings (month, category_id, target, source) values ('2026-10-01', $1, 200, 'manual')`, [foodA])).ok);
 check('A saves budget settings', (await as(A, `insert into public.budget_settings (available_balance, upcoming_bills, savings_set_aside, reset_date) values (500, 120, 80, ((now() at time zone 'Asia/Singapore')::date + 10))`)).ok);
 check('A saves a merchant rule', (await as(A, `insert into public.merchant_rules (pattern, kind, category_id) values ('KOPITIAM', 'expense', $1)`, [foodA])).ok);
+check('A saves a learned shop name', (await as(A, `insert into public.merchant_aliases (kind, key, name) values ('taxid', '201912345k', 'Kopi Corner')`)).ok);
+const aliasUp = await as(A, `insert into public.merchant_aliases (kind, key, name) values ('taxid', '201912345k', 'Kopi Corner Tampines') on conflict (user_id, kind, key) do update set name = excluded.name`);
+check('A corrects a learned shop name (upsert keeps one row)', aliasUp.ok && (await as(A, `select count(*)::int n from public.merchant_aliases`)).rows[0].n === 1);
 
 const dup = await as(A, 'select public.save_import($1::jsonb)', [JSON.stringify(payload(foodA))]);
 check('re-saving the same statement is rejected (unique fingerprint)', !dup.ok && dup.code === '23505', dup.code);
@@ -122,10 +125,14 @@ for (const [t, id] of Object.entries(tables)) {
   const r = await as(B, `select * from public.${t} where id = $1`, [id]);
   check(`B cannot read A's ${t} by id`, r.ok && r.rowCount === 0);
 }
-for (const t of ['month_category_settings', 'budget_settings', 'merchant_rules']) {
+for (const t of ['month_category_settings', 'budget_settings', 'merchant_rules', 'merchant_aliases']) {
   const r = await as(B, `select * from public.${t} where user_id = $1`, [A]);
   check(`B cannot read A's ${t}`, r.ok && r.rowCount === 0);
 }
+const aliasSteal = await as(B, `update public.merchant_aliases set name = 'hacked' where user_id = $1`, [A]);
+check("B cannot change A's learned shop names", aliasSteal.ok && aliasSteal.rowCount === 0);
+const aliasPlant = await as(B, `insert into public.merchant_aliases (user_id, kind, key, name) values ($1, 'header', 'kopi corner', 'Planted')`, [A]);
+check("B cannot plant a shop name in A's account", !aliasPlant.ok && aliasPlant.code === '42501', aliasPlant.code);
 const listAll = await as(B, 'select count(*)::int n from public.transactions');
 check('B listing all transactions sees none of A\'s', listAll.rows[0].n === 0);
 
@@ -190,7 +197,7 @@ check("A's category name is unchanged", (await as(A, 'select name from public.ca
 check("A's note was stored as plain text", (await as(A, 'select note from public.transactions where id = $1', [txnA])).rows[0].note === '=1+1');
 
 // ---------- anonymous requests ----------
-for (const t of ['transactions', 'imports', 'categories', 'manual_entries', 'budget_settings']) {
+for (const t of ['transactions', 'imports', 'categories', 'manual_entries', 'budget_settings', 'merchant_aliases']) {
   const r = await as(null, `select * from public.${t}`);
   check(`anon cannot read ${t}`, !r.ok && r.code === '42501', r.code);
 }
@@ -201,7 +208,7 @@ check('anon cannot call save_import', !anonRpc.ok && anonRpc.code === '42501', a
 const delA = await as(A, 'delete from public.imports where id = $1', [importA]);
 check("A deletes their import and its transactions cascade", delA.ok && delA.rowCount === 1 && (await as(A, 'select count(*)::int n from public.transactions')).rows[0].n === 0);
 const clearA = await as(A, 'select public.clear_my_financial_data()');
-const left = await as(A, `select (select count(*) from public.manual_entries) + (select count(*) from public.budget_settings) + (select count(*) from public.month_category_settings) + (select count(*) from public.merchant_rules) as n`);
+const left = await as(A, `select (select count(*) from public.manual_entries) + (select count(*) from public.budget_settings) + (select count(*) from public.month_category_settings) + (select count(*) from public.merchant_rules) + (select count(*) from public.merchant_aliases) as n`);
 check('A clears all saved financial data', clearA.ok && Number(left.rows[0].n) === 0);
 
 await admin.end();

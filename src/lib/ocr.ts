@@ -5,6 +5,7 @@
  * leave the browser. Recognised text is returned to the caller and is not logged or stored.
  */
 import type { PdfPage, PdfTextItem } from './parser/ocbc';
+import { rowsFromWords, type LayoutRow } from './receiptLayout';
 
 export interface OcrWord {
   text: string;
@@ -27,9 +28,22 @@ export interface OcrResult {
   words: OcrWord[];
   /** Lines in reading order, with how sure the engine was and how large they were printed. */
   lines: OcrLineInfo[];
+  /** Printed rows rebuilt from word positions (labels joined to their amounts). */
+  rows: LayoutRow[];
   width: number;
   height: number;
 }
+
+/**
+ * Engine settings for one call. `layout` picks Tesseract's page segmentation: 'auto' finds blocks
+ * and columns (statements, general text); 'column' treats the image as one column of lines of
+ * varying size, which suits receipts; 'block' treats it as one uniform block of text.
+ */
+export interface OcrOptions {
+  layout?: 'auto' | 'column' | 'block';
+}
+
+const PSM_FOR = { auto: '3', column: '4', block: '6' } as const;
 
 export type OcrProgress = (fraction: number, status: string) => void;
 
@@ -69,11 +83,13 @@ export function readability(r: Pick<OcrResult, 'words'>): number {
 const OCR_TIMEOUT_MS = 90_000;
 
 /** Recognise text in an image (canvas or file). Gives up after 90 s so a stuck worker can't hang the page. */
-export async function recognizeImage(source: HTMLCanvasElement | Blob, onProgress?: OcrProgress): Promise<OcrResult> {
+export async function recognizeImage(source: HTMLCanvasElement | Blob, onProgress?: OcrProgress, options: OcrOptions = {}): Promise<OcrResult> {
   const worker = await getWorker();
   progressHandler = onProgress ?? null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
+    // Settings stick to the worker, so every call sets its own (statements keep the defaults).
+    await worker.setParameters({ tessedit_pageseg_mode: PSM_FOR[options.layout ?? 'auto'] as never });
     const { data } = await Promise.race([
       worker.recognize(source, {}, { text: true, blocks: true }),
       new Promise<never>((_, reject) => {
@@ -101,7 +117,7 @@ export async function recognizeImage(source: HTMLCanvasElement | Blob, onProgres
     const confidence = words.length ? words.reduce((s, w) => s + w.confidence, 0) / words.length : 0;
     const width = source instanceof HTMLCanvasElement ? source.width : Math.max(0, ...words.map((w) => w.x1));
     const height = source instanceof HTMLCanvasElement ? source.height : Math.max(0, ...words.map((w) => w.y1));
-    return { text: data.text ?? '', confidence, words, lines, width, height };
+    return { text: data.text ?? '', confidence, words, lines, rows: rowsFromWords(words), width, height };
   } finally {
     if (timer) clearTimeout(timer);
     progressHandler = null;

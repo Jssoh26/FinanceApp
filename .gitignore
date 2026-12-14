@@ -12,3 +12,5 @@ private/
 *.statement.pdf
 test-results/
 public/ocr/
+# Receipt benchmark output (rendered synthetic receipts and results)
+.receipt-bench/

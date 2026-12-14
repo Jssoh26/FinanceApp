@@ -100,7 +100,7 @@ export function paymentMethodFromReceipt(printed: string | null): string {
   if (!printed) return '';
   const p = printed.toLowerCase();
   if (/paynow/.test(p)) return 'paynow';
-  if (/nets/.test(p)) return 'debit_card';
+  if (/nets|eftpos|debit/.test(p)) return 'debit_card';
   if (/cash/.test(p)) return 'cash';
   if (/grab|shopee|apple|google|samsung|alipay|wechat|paylah|favepay|ez-link|e-wallet/.test(p)) return 'ewallet';
   if (/visa|master|amex|american express|union|card|contactless/.test(p)) return 'credit_card';
